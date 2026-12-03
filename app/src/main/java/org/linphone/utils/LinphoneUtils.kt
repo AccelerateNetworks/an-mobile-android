@@ -87,7 +87,9 @@ class LinphoneUtils {
          * Use instead of Core.interpretUrl for typed and contact input. When liblinphone applies the
          * international prefix it keeps only the last national-length digits, so a mistyped
          * 42533383589 would become +12533383589. Here a valid number becomes E.164 and anything else
-         * is kept as typed.
+         * is kept as typed. The E.164 address is built from the account's identity rather than
+         * passed to Core.interpretUrl, which trims a non +1 number (+447911123456) even with the
+         * prefix off.
          */
         @WorkerThread
         fun interpretUrl(input: String, account: Account? = getDefaultAccount()): Address? {
@@ -95,14 +97,21 @@ class LinphoneUtils {
             if (account == null || !applyInternationalPrefix(account) || !account.isPhoneNumber(input)) {
                 return core.interpretUrl(input, applyInternationalPrefix(account))
             }
-            return core.interpretUrl(PhoneNumberUtils.getE164(input, account) ?: input, false)
+            val e164 = PhoneNumberUtils.getE164(input, account) ?: return core.interpretUrl(input, false)
+            val address = account.params.identityAddress?.clone() ?: return core.interpretUrl(e164, false)
+            address.setUsername(e164)
+            address.setDisplayName(null)
+            address.clean()
+            return address
         }
 
         /**
          * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
-         * +1 number's E.164 form without the plus (14253338358). Other countries' numbers are
-         * returned unchanged. A 1-on-1 conversation must be both searched for and created with the
-         * address returned here, or it splits from its inbound half.
+         * +1 number's E.164 form without the plus (14253338358), under a sip: scheme whatever the
+         * account's identity uses; liblinphone treats sip: and sips: peers as different
+         * conversations. Other countries' numbers are returned unchanged. A 1-on-1 conversation
+         * must be both searched for and created with the address returned here, or it splits from
+         * its inbound half.
          */
         @WorkerThread
         fun getChatPeerAddress(address: Address, account: Account? = null): Address {
@@ -124,6 +133,7 @@ class LinphoneUtils {
 
             val peer = address.clone()
             peer.username = e164.removePrefix("+")
+            peer.secure = false
             Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
             return peer
         }

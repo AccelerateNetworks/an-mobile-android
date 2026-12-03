@@ -33,6 +33,9 @@
             name="warningConversationDisabledClickListener"
             type="View.OnClickListener" />
         <variable
+            name="supersededConversationClickListener"
+            type="View.OnClickListener" />
+        <variable
             name="viewModel"
             type="org.linphone.ui.main.chat.viewmodel.ConversationViewModel" />
         <variable
@@ -344,7 +347,7 @@
                     android:text="@{viewModel.composingLabel, default=`John Doe is composing...`}"
                     android:textSize="12sp"
                     android:visibility="@{viewModel.composingLabel.length() == 0 ? View.GONE : View.VISIBLE}"
-                    app:layout_constraintBottom_toTopOf="@id/warning_disabled_not_secured"
+                    app:layout_constraintBottom_toTopOf="@id/warning_superseded"
                     app:layout_constraintStart_toEndOf="@id/composing_icon"
                     app:layout_constraintEnd_toEndOf="parent" />
 
@@ -359,10 +362,20 @@
                     app:layout_constraintBottom_toTopOf="@id/send_area"/>
 
                 <include
+                    style="@style/default_text_style"
+                    android:id="@+id/warning_superseded"
+                    android:onClick="@{supersededConversationClickListener}"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="@{viewModel.isSuperseded ? View.VISIBLE : View.GONE, default=gone}"
+                    layout="@layout/chat_conversation_send_area_superseded_warning"
+                    app:layout_constraintBottom_toTopOf="@id/warning_disabled_not_secured"/>
+
+                <include
                     android:id="@+id/send_area"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:visibility="@{viewModel.isReadOnly || viewModel.isDisabledBecauseNotSecured || viewModel.searchBarVisible ? View.GONE : View.VISIBLE}"
+                    android:visibility="@{viewModel.isReadOnly || viewModel.isDisabledBecauseNotSecured || viewModel.isSuperseded || viewModel.searchBarVisible ? View.GONE : View.VISIBLE}"
                     layout="@layout/chat_conversation_send_area"
                     app:layout_constraintBottom_toBottomOf="parent"
                     bind:openMediaPickerClickListener="@{openMediaPickerClickListener}"

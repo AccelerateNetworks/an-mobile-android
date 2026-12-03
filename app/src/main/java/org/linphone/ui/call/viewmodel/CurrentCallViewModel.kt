@@ -1407,12 +1407,7 @@ class CurrentCallViewModel
             val participants =
                 arrayOf(LinphoneUtils.getChatPeerAddress(remoteAddress, LinphoneUtils.getAccountForAddress(localAddress)))
             Log.i("$TAG Looking for conversation with local address [${localAddress.asStringUriOnly()}] and participant [${remoteAddress.asStringUriOnly()}]")
-            call.core.searchChatRoom(
-                params,
-                localAddress,
-                null,
-                participants
-            )
+            LinphoneUtils.searchOneToOneChatRoom(call.core, params, localAddress, participants)
         }
         if (existingConversation != null) {
             Log.i("$TAG Found existing conversation [${existingConversation.peerAddress.asStringUriOnly()}] found for current call with local address [${localAddress.asStringUriOnly()}] and remote address [${remoteAddress.asStringUriOnly()}]")

@@ -134,9 +134,64 @@ class LinphoneUtils {
 
             val peer = address.clone()
             peer.username = e164.removePrefix("+")
-            peer.secure = corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
+            peer.secure = isChatPeerSecure()
             Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
             return peer
+        }
+
+        /**
+         * Use instead of Core.searchChatRoom to find a 1-on-1 conversation with a participant from
+         * [getChatPeerAddress]. The search matches participants ignoring the scheme, but incoming
+         * messages are filed by exact scheme, so a basic conversation found under the other scheme
+         * is treated as no match.
+         */
+        @WorkerThread
+        fun searchOneToOneChatRoom(
+            core: Core,
+            params: ConferenceParams?,
+            localAddress: Address?,
+            participants: Array<Address>
+        ): ChatRoom? {
+            val chatRoom = core.searchChatRoom(params, localAddress, null, participants) ?: return null
+            val peer = participants.firstOrNull() ?: return chatRoom
+            if (chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
+                chatRoom.peerAddress.secure != peer.secure
+            ) {
+                Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
+                return null
+            }
+            return chatRoom
+        }
+
+        @AnyThread
+        private fun isChatPeerSecure(): Boolean {
+            return corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
+        }
+
+        /**
+         * Returns the chat peer that new messages for a basic 1-on-1 conversation go to, when the
+         * conversation's peer is a chat peer address under the other scheme; null otherwise.
+         */
+        @WorkerThread
+        fun getSupersedingChatPeer(chatRoom: ChatRoom): Address? {
+            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
+                !chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
+            ) {
+                return null
+            }
+            val peer = chatRoom.peerAddress
+            if (peer.secure == isChatPeerSecure()) return null
+            val username = peer.username ?: return null
+            val account = chatRoom.account ?: getDefaultAccount() ?: return null
+            if (!username.startsWith("1") ||
+                !peer.domain.equals(account.params.domain, ignoreCase = true) ||
+                PhoneNumberUtils.getE164(username, account) != "+$username"
+            ) {
+                return null
+            }
+            val chatPeer = peer.clone()
+            chatPeer.secure = isChatPeerSecure()
+            return chatPeer
         }
 
         @WorkerThread

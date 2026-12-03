@@ -761,6 +761,16 @@ open class ConversationFragment : SlidingPaneChildFragment() {
             showUnsafeConversationDisabledDetailsBottomSheet()
         }
 
+        binding.setSupersededConversationClickListener {
+            viewModel.openSupersedingConversation()
+        }
+
+        viewModel.supersedingConversationEvent.observe(viewLifecycleOwner) {
+            it.consume { conversationId ->
+                sharedViewModel.showConversationEvent.value = Event(conversationId)
+            }
+        }
+
         binding.searchField.setOnEditorActionListener { view, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 view.hideKeyboard()

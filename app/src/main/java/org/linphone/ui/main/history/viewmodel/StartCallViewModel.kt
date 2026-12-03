@@ -39,6 +39,7 @@ import org.linphone.ui.main.history.model.NumpadModel
 import org.linphone.ui.main.viewmodel.AddressSelectionViewModel
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.VanityNumber
 
 class StartCallViewModel
     @UiThread
@@ -126,14 +127,11 @@ class StartCallViewModel
                 removedCharacterAtCurrentPositionEvent.value = Event(true)
             },
             { // OnCallClicked
-                val suggestion = searchFilter.value.orEmpty().trim()
+                val suggestion = searchFilter.value.orEmpty().trim().let { VanityNumber.toDigits(it) ?: it }
                 if (suggestion.isNotEmpty()) {
                     Log.i("$TAG Using numpad dial button to call [$suggestion]")
                     coreContext.postOnCoreThread { core ->
-                        val address = core.interpretUrl(
-                            suggestion,
-                            LinphoneUtils.applyInternationalPrefix()
-                        )
+                        val address = LinphoneUtils.interpretUrl(core, suggestion)
                         if (address != null) {
                             Log.i("$TAG Calling [${address.asStringUriOnly()}]")
                             coreContext.startAudioCall(address)
@@ -145,14 +143,11 @@ class StartCallViewModel
                 }
             },
             { // OnBlindTransferClicked
-                val suggestion = searchFilter.value.orEmpty().trim()
+                val suggestion = searchFilter.value.orEmpty().trim().let { VanityNumber.toDigits(it) ?: it }
                 if (suggestion.isNotEmpty()) {
                     Log.i("$TAG Using numpad transfer button to blind forward call to [$suggestion]")
                     coreContext.postOnCoreThread { core ->
-                        val address = core.interpretUrl(
-                            suggestion,
-                            LinphoneUtils.applyInternationalPrefix()
-                        )
+                        val address = LinphoneUtils.interpretUrl(core, suggestion)
                         if (address != null) {
                             initiateBlindTransferEvent.postValue(Event(Pair(address, LinphoneUtils.getDisplayName(address))))
                             leaveFragmentEvent.postValue(Event(true))

@@ -34,6 +34,7 @@ import android.os.Environment
 import android.util.Patterns
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
+import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.core.tools.Log
 import org.linphone.mediastream.Version
 
@@ -90,16 +91,21 @@ class Compatibility {
         }
 
         fun getAllRequiredPermissionsArray(): Array<String> {
-            if (Version.sdkAboveOrEqual(Version.API37_ANDROID_17_CINNAMON_BUN)) {
-                return Api37Compatibility.getAllRequiredPermissionsArray()
+            val permissions = if (Version.sdkAboveOrEqual(Version.API37_ANDROID_17_CINNAMON_BUN)) {
+                Api37Compatibility.getAllRequiredPermissionsArray()
             } else if (Version.sdkAboveOrEqual(Version.API33_ANDROID_13_TIRAMISU)) {
-                return Api33Compatibility.getAllRequiredPermissionsArray()
+                Api33Compatibility.getAllRequiredPermissionsArray()
+            } else {
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.CAMERA
+                )
             }
-            return arrayOf(
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.CAMERA
-            )
+            if (!corePreferences.importNativeContacts) {
+                return permissions.filter { it != Manifest.permission.READ_CONTACTS }.toTypedArray()
+            }
+            return permissions
         }
 
         fun hasTelecomManagerFeature(context: Context): Boolean {

@@ -966,6 +966,7 @@ class CurrentCallViewModel
                 Log.i("$TAG Attended transfer is successful")
             } else {
                 Log.e("$TAG Failed to make attended transfer!")
+                transferFailedEvent.postValue(Event(true))
             }
         }
     }
@@ -1105,7 +1106,7 @@ class CurrentCallViewModel
         }
 
         if (call.dir == Call.Dir.Incoming) {
-            val isVideo = call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
+            val isVideo = call.core.isVideoEnabled && call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
             if (call.core.accountList.size > 1) {
                 val localAddress = call.callLog.toAddress
                 Log.i("$TAG Local address for incoming call is [${localAddress.asStringUriOnly()}]")
@@ -1149,7 +1150,8 @@ class CurrentCallViewModel
             updateVideoDirection(call.params.videoDirection)
         } else if (LinphoneUtils.isCallIncoming(call.state)) {
             isVideoEnabled.postValue(
-                call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
+                call.core.isVideoEnabled &&
+                    call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
             )
         } else {
             isVideoEnabled.postValue(call.currentParams.isVideoEnabled)
@@ -1408,7 +1410,7 @@ class CurrentCallViewModel
             call.conference?.chatRoom
         } else {
             val params = getChatRoomParams(call)
-            val participants = arrayOf(remoteAddress)
+            val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remoteAddress, call.params.account))
             Log.i("$TAG Looking for conversation with local address [${localAddress.asStringUriOnly()}] and participant [${remoteAddress.asStringUriOnly()}]")
             call.core.searchChatRoom(
                 params,
@@ -1428,7 +1430,7 @@ class CurrentCallViewModel
     @WorkerThread
     private fun createCurrentCallConversation(call: Call) {
         val remoteAddress = call.remoteAddress
-        val participants = arrayOf(remoteAddress)
+        val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remoteAddress, call.params.account))
         val core = call.core
         operationInProgress.postValue(true)
 

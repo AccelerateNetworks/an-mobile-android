@@ -23,6 +23,7 @@ import android.Manifest
 import androidx.annotation.UiThread
 import androidx.lifecycle.MutableLiveData
 import org.linphone.LinphoneApplication.Companion.coreContext
+import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.compatibility.Compatibility
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
@@ -40,11 +41,14 @@ constructor() : GenericViewModel() {
 
     val readContactsPermissionGranted = MutableLiveData<Boolean>()
 
+    val hideReadContactsPermission = MutableLiveData<Boolean>()
+
     val postNotificationsPermissionGranted = MutableLiveData<Boolean>()
 
     val accessLocalNetworkPermissionGranted = MutableLiveData<Boolean>()
 
     init {
+        hideReadContactsPermission.value = !corePreferences.importNativeContacts
         if (Compatibility.isAccessLocalNetworkPermissionGranted(coreContext.context)) {
             accessLocalNetworkPermissionGranted.postValue(true)
         }

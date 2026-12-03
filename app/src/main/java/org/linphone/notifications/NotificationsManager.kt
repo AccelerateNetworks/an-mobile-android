@@ -212,6 +212,10 @@ class NotificationsManager
             Log.i("$TAG Call state changed: [$currentState]")
             when (currentState) {
                 Call.State.IncomingReceived, Call.State.IncomingEarlyMedia -> {
+                    if (corePreferences.doNotDisturb) {
+                        Log.i("$TAG Do not disturb is enabled, not showing incoming call notification")
+                        return
+                    }
                     Log.i(
                         "$TAG Showing incoming call notification for [${call.remoteAddress.asStringUriOnly()}]"
                     )
@@ -1638,6 +1642,7 @@ class NotificationsManager
             .setContentIntent(pendingIntent)
             .addAction(getMarkMessageAsReadAction(notifiable))
             .addAction(getReplyMessageAction(notifiable))
+            .setSilent(corePreferences.doNotDisturb)
             .setShortcutId(id)
             .setLocusId(LocusIdCompat(id))
 

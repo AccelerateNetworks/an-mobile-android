@@ -44,6 +44,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import org.linphone.LinphoneApplication.Companion.coreContext
+import org.linphone.LinphoneApplication.Companion.corePreferences
 import java.io.File
 import org.linphone.R
 import org.linphone.core.FriendList
@@ -275,7 +276,7 @@ class ContactsListFragment : AbstractMainFragment() {
             R.id.contactsListFragment
         )
 
-        if (ContextCompat.checkSelfPermission(
+        if (corePreferences.importNativeContacts && ContextCompat.checkSelfPermission(
                 requireContext(),
                 Manifest.permission.READ_CONTACTS
             ) != PackageManager.PERMISSION_GRANTED

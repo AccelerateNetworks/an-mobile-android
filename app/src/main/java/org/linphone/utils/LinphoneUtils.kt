@@ -96,6 +96,24 @@ class LinphoneUtils {
                 ?: (getDefaultAccount()?.params?.useInternationalPrefixForCallsAndChats == true)
         }
 
+        /**
+         * Same as [applyInternationalPrefix] but refuses to let liblinphone truncate
+         * numbers that are not national-length (an-mobile-android#49).
+         */
+        @WorkerThread
+        fun applyInternationalPrefix(input: String, account: Account? = null): Boolean {
+            val params = account?.params ?: getDefaultAccount()?.params
+            val apply = DialPrefixPolicy.shouldApplyPrefix(
+                input,
+                params?.useInternationalPrefixForCallsAndChats == true,
+                params?.internationalPrefix
+            )
+            if (!apply && params?.useInternationalPrefixForCallsAndChats == true) {
+                Log.i("$TAG Not applying international prefix to [$input], it is not a national-length number")
+            }
+            return apply
+        }
+
         @WorkerThread
         fun getAddressAsCleanStringUriOnly(address: Address): String {
             val scheme = address.scheme ?: "sip"
@@ -107,8 +125,58 @@ class LinphoneUtils {
         }
 
         @WorkerThread
+        fun getPhoneNumberRegion(account: Account? = null): String {
+            val params = (account ?: getDefaultAccount())?.params
+            return PhoneNumberCanonicalizer.regionFor(
+                params?.internationalPrefixIsoCountryCode,
+                params?.internationalPrefix
+            )
+        }
+
+        /**
+         * Use instead of Core.interpretUrl for typed, tel: and contact input. When the account
+         * applies its prefix, a valid number becomes E.164 so every way of writing it reaches the
+         * same peer (#46); anything else goes through [applyInternationalPrefix] (#49).
+         */
+        @WorkerThread
+        fun interpretUrl(core: Core, input: String, account: Account? = null): Address? {
+            val params = (account ?: getDefaultAccount())?.params
+            if (params?.useInternationalPrefixForCallsAndChats == true) {
+                val e164 = PhoneNumberCanonicalizer.toE164(input, getPhoneNumberRegion(account))
+                if (e164 != null) {
+                    return core.interpretUrl(e164, false)
+                }
+            }
+            return core.interpretUrl(input, applyInternationalPrefix(input, account))
+        }
+
+        /**
+         * The address a 1-on-1 conversation with [address] must be searched for and created with,
+         * so it matches what AN's messaging service uses for the inbound half (#46).
+         */
+        @WorkerThread
+        fun getChatPeerAddress(address: Address, account: Account? = null): Address {
+            val params = (account ?: getDefaultAccount())?.params ?: return address
+            if (!params.useInternationalPrefixForCallsAndChats) return address
+            val username = address.username.orEmpty()
+            if (username.isEmpty() || !address.domain.equals(params.domain, ignoreCase = true)) return address
+
+            val peerUsername = PhoneNumberCanonicalizer.chatPeerUsername(username, getPhoneNumberRegion(account))
+            if (peerUsername == null || peerUsername == username) return address
+
+            val peer = address.clone()
+            peer.username = peerUsername
+            Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
+            return peer
+        }
+
+        @WorkerThread
         fun getDisplayAddress(address: Address): String {
             val username = address.username
+            if (corePreferences.hideSipAddresses && !username.isNullOrEmpty()) {
+                // AN: never show a full SIP URI when they are hidden, only the number/extension (#25)
+                return username
+            }
             if (!corePreferences.onlyDisplaySipUriUsername || username.isNullOrEmpty()) {
                 return getAddressAsCleanStringUriOnly(address)
             }
@@ -158,7 +226,7 @@ class LinphoneUtils {
                 return address
             } else if (addressesCount == 0 && numbersCount == 1 && enablePhoneNumbers) {
                 val number = friend.phoneNumbers.first()
-                val address = friend.core.interpretUrl(number, applyInternationalPrefix())
+                val address = interpretUrl(friend.core, number)
                 if (address != null) {
                     Log.i("$TAG Only 1 phone number found for contact [${friend.name}], using it")
                     return address
@@ -350,7 +418,10 @@ class LinphoneUtils {
             return if (isConference || getConferenceInfoIfAny(call) != null) {
                 true
             } else if (isIncoming || call.state == Call.State.Connected) { // In connected state call.currentParams.isVideoEnabled will return false...
-                call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
+                // An offer with a video stream (e.g. a ring group whose SIP profile adds one) isn't a
+                // video call when this device can't do video at all (#30)
+                call.core.isVideoEnabled &&
+                    call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
             } else {
                 call.currentParams.isVideoEnabled && call.currentParams.videoDirection != MediaDirection.Inactive
             }

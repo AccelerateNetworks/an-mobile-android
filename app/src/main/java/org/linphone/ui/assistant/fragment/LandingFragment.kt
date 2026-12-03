@@ -27,6 +27,7 @@ import android.telephony.TelephonyManager
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import androidx.annotation.UiThread
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -115,6 +116,24 @@ class LandingFragment : GenericFragment() {
                 val action =
                     LandingFragmentDirections.actionLandingFragmentToRecoverAccountFragment()
                 findNavController().navigate(action)
+            }
+        }
+
+        binding.provisioningUrl.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                viewModel.applyProvisioningUrl()
+                true
+            } else {
+                false
+            }
+        }
+
+        viewModel.remoteProvisioningSuccessfulEvent.observe(viewLifecycleOwner) {
+            it.consume { atLeastOneAccountFound ->
+                if (atLeastOneAccountFound) {
+                    requireActivity().finish()
+                }
+                // Otherwise stay on the landing page so the user can sign in another way
             }
         }
 

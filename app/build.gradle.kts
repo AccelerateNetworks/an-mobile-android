@@ -37,7 +37,7 @@ if (crashlyticsAvailable) {
     println("Crashlytics has been disabled because either google-services.json file wasn't found or local Linphone SDK build folder isn't configured")
 }
 
-var gitVersion = "6.2.10" // AN app version; linphone base 6.2.10
+var gitVersion = "6.2.11" // AN app version; linphone base 6.2.11
 var gitBranch = ""
 try {
     val gitDescribe = ProcessBuilder()
@@ -106,8 +106,10 @@ android {
         applicationId = packageName
         minSdk = 28 // Android 9 (Pie)
         targetSdk = 37 // Android 17 (Cinnamon Bun)
-        versionCode = 60020010 // 6.002.0010
-        versionName = "6.2.10"
+        versionCode = 60020011 // 6.002.0011 (AN scheme, above upstream 602011)
+        versionName = "6.2.11"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         manifestPlaceholders["appAuthRedirectScheme"] = packageName
 
@@ -228,6 +230,11 @@ android {
 }
 
 dependencies {
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.rules)
+
     implementation(libs.androidx.annotations)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraint.layout)
@@ -266,6 +273,8 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.coil.svg)
     implementation(libs.coil.video)
+    // https://github.com/google/libphonenumber/blob/master/LICENSE Apache v2.0
+    implementation(libs.libphonenumber)
     // https://github.com/tommybuonomo/dotsindicator/blob/master/LICENSE Apache v2.0
     implementation(libs.dots.indicator)
     // https://github.com/Baseflow/PhotoView/blob/master/LICENSE Apache v2.0

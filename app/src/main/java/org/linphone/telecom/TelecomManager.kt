@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.linphone.LinphoneApplication.Companion.coreContext
+import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.core.Call
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
@@ -64,6 +65,10 @@ class TelecomManager
             state: Call.State?,
             message: String
         ) {
+            if (state == Call.State.IncomingReceived && corePreferences.doNotDisturb) {
+                Log.i("$TAG Do not disturb is enabled, not reporting incoming call to Telecom")
+                return
+            }
             if (state == Call.State.IncomingReceived || state == Call.State.OutgoingProgress) {
                 onCallCreated(call)
             }

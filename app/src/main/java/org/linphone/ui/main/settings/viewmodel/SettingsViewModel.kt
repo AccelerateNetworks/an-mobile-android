@@ -88,9 +88,12 @@ class SettingsViewModel
     val videoFecEnabled = MutableLiveData<Boolean>()
 
     val isVibrationAvailable = MutableLiveData<Boolean>()
+    val doNotDisturb = MutableLiveData<Boolean>()
     val vibrateDuringIncomingCall = MutableLiveData<Boolean>()
 
     val autoRecordCalls = MutableLiveData<Boolean>()
+
+    val enableVuMeters = MutableLiveData<Boolean>()
 
     val showRingtonePickerEvent = MutableLiveData<Event<Uri?>>()
 
@@ -264,7 +267,6 @@ class SettingsViewModel
     val fileSharingServerUrl = MutableLiveData<String>()
     val logsSharingServerUrl = MutableLiveData<String>()
     val createEndToEndEncryptedConferences = MutableLiveData<Boolean>()
-    val enableVuMeters = MutableLiveData<Boolean>()
     val enableAdvancedCallStats = MutableLiveData<Boolean>()
     val pushCompatibleDomainsList = MutableLiveData<String>()
 
@@ -347,6 +349,7 @@ class SettingsViewModel
             adaptiveRateControlEnabled.postValue(core.isAdaptiveRateControlEnabled)
 
             videoFecEnabled.postValue(core.isFecEnabled)
+            doNotDisturb.postValue(corePreferences.doNotDisturb)
             vibrateDuringIncomingCall.postValue(core.isVibrationOnIncomingCallEnabled)
             autoRecordCalls.postValue(corePreferences.automaticallyStartCallRecording)
             useSmffForCallRecording.postValue(corePreferences.callRecordingUseSmffFormat)
@@ -510,6 +513,15 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             corePreferences.callRecordingUseSmffFormat = newValue
             useSmffForCallRecording.postValue(newValue)
+        }
+    }
+
+    @UiThread
+    fun toggleDoNotDisturb() {
+        val newValue = doNotDisturb.value == false
+        coreContext.postOnCoreThread {
+            corePreferences.doNotDisturb = newValue
+            doNotDisturb.postValue(newValue)
         }
     }
 

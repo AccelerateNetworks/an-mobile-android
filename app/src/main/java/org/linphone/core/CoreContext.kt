@@ -60,6 +60,7 @@ import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
 import org.linphone.utils.ProvisioningUrl
+import org.linphone.utils.PushTokenRedactor
 
 class CoreContext
     @UiThread
@@ -290,6 +291,21 @@ class CoreContext
                         val previous = corePreferences.provisioningRollbackUri.takeIf { it.isNotEmpty() }
                         Log.w("$TAG Remote provisioning from [$provisioningUri] failed, restoring [$previous]")
                         core.provisioningUri = previous
+                        if (core.provisioningUri != previous) {
+                            // liblinphone refuses a URI it can't parse (set_provisioning_uri returns -1)
+                            // and leaves the failed one in misc/config-uri, which would be retried on
+                            // every launch with no rollback left to recover it (#45). Disable remote
+                            // provisioning instead; existing accounts are kept untouched.
+                            Log.e(
+                                "$TAG Failed to restore previous provisioning URI [$previous], core kept [${core.provisioningUri}]; disabling remote provisioning"
+                            )
+                            core.provisioningUri = null
+                            if (!core.provisioningUri.isNullOrEmpty()) {
+                                core.config.cleanEntry("misc", "config-uri")
+                                core.config.sync()
+                            }
+                            removeAccountsKeepingHistory(core)
+                        }
                         clearProvisioningRollback()
                     }
                     ConfiguringState.Successful -> {
@@ -356,7 +372,13 @@ class CoreContext
             )
             when (currentState) {
                 Call.State.IncomingReceived -> {
-                    if (corePreferences.autoAnswerEnabled) {
+                    if (corePreferences.doNotDisturb) {
+                        // Do not disturb wins over auto answer; the call still lands in history
+                        Log.w(
+                            "$TAG Do not disturb is enabled, declining incoming call [${call.remoteAddress.asStringUriOnly()}] with Busy"
+                        )
+                        call.decline(Reason.Busy)
+                    } else if (corePreferences.autoAnswerEnabled) {
                         val autoAnswerDelay = corePreferences.autoAnswerDelay
                         if (autoAnswerDelay == 0) {
                             Log.w("$TAG Auto answering call immediately")
@@ -633,17 +655,18 @@ class CoreContext
             level: LogLevel,
             message: String
         ) {
+            val redacted = PushTokenRedactor.redact(message)
             if (logcatEnabled) {
                 when (level) {
-                    LogLevel.Error -> android.util.Log.e(domain, message)
-                    LogLevel.Warning -> android.util.Log.w(domain, message)
-                    LogLevel.Message -> android.util.Log.i(domain, message)
-                    LogLevel.Fatal -> android.util.Log.wtf(domain, message)
-                    else -> android.util.Log.d(domain, message)
+                    LogLevel.Error -> android.util.Log.e(domain, redacted)
+                    LogLevel.Warning -> android.util.Log.w(domain, redacted)
+                    LogLevel.Message -> android.util.Log.i(domain, redacted)
+                    LogLevel.Fatal -> android.util.Log.wtf(domain, redacted)
+                    else -> android.util.Log.d(domain, redacted)
                 }
             }
             if (crashlyticsAvailable && crashlyticsEnabled) {
-                FirebaseCrashlytics.getInstance().log("[$domain] [${level.name}] $message")
+                FirebaseCrashlytics.getInstance().log("[$domain] [${level.name}] $redacted")
             }
         }
     }
@@ -1011,6 +1034,25 @@ class CoreContext
     }
 
     /**
+     * Removes every SIP account and its credentials after an unrecoverable provisioning failure,
+     * so the assistant is shown again (#45). Uses removeAccount, not removeAccountWithData: call
+     * logs, conversations and meetings stay on the device and reappear if the same account is
+     * provisioned again.
+     */
+    @WorkerThread
+    private fun removeAccountsKeepingHistory(core: Core) {
+        for (account in core.accountList) {
+            val identity = account.params.identityAddress?.asStringUriOnly()
+            val authInfo = account.findAuthInfo()
+            if (authInfo != null) {
+                core.removeAuthInfo(authInfo)
+            }
+            core.removeAccount(account)
+            Log.w("$TAG Removed account [$identity] (history kept) after failed provisioning rollback")
+        }
+    }
+
+    /**
      * Same as [setRemoteProvisioningUri], then restarts the Core to fetch it now.
      * Must not be called from inside a Core callback, as it stops the Core.
      * Returns false without restarting the Core if liblinphone can't parse [url].
@@ -1187,15 +1229,40 @@ class CoreContext
                     val newAddress = address.clone()
                     newAddress.domain = identityDomain
 
-                    core.inviteAddressWithParams(newAddress, params)
-                    Log.i("$TAG Starting call to [${newAddress.asStringUriOnly()}]")
+                    val call = core.inviteAddressWithParams(newAddress, params)
+                    if (call == null) {
+                        onOutgoingCallRefused(newAddress)
+                    } else {
+                        Log.i("$TAG Starting call to [${newAddress.asStringUriOnly()}]")
+                    }
                     return
                 }
             }
         }
 
-        core.inviteAddressWithParams(address, params)
-        Log.i("$TAG Starting call to [${address.asStringUriOnly()}]")
+        val call = core.inviteAddressWithParams(address, params)
+        if (call == null) {
+            onOutgoingCallRefused(address)
+        } else {
+            Log.i("$TAG Starting call to [${address.asStringUriOnly()}]")
+        }
+    }
+
+    /**
+     * The core refused to create the call (most often: another call is still ringing). Without
+     * this, tapping call silently did nothing (an-mobile-ios#58, same on Android).
+     */
+    @WorkerThread
+    private fun onOutgoingCallRefused(address: Address) {
+        Log.e("$TAG Core refused to start a call to [${address.asStringUriOnly()}]")
+        showRedToastEvent.postValue(
+            Event(
+                Pair(
+                    org.linphone.R.string.call_outgoing_refused_toast,
+                    org.linphone.R.drawable.warning_circle
+                )
+            )
+        )
     }
 
     @WorkerThread
@@ -1432,8 +1499,12 @@ class CoreContext
         core.config.setBool("misc", "hide_empty_chat_rooms", true)
 
         // Replace old URLs by new ones
-        if (corePreferences.checkForUpdateServerUrl == "https://www.linphone.org/releases") {
-            corePreferences.checkForUpdateServerUrl = "https://download.linphone.org/releases"
+        // AN: check for updates against our server, as iOS does, never against stock Linphone
+        // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
+        val updateServerUrl = corePreferences.checkForUpdateServerUrl
+        if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
+            Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
+            corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
         }
         if (core.fileTransferServer == "https://www.linphone.org:444/lft.php") {
             core.fileTransferServer = "https://files.linphone.org/http-file-transfer-server/hft.php"

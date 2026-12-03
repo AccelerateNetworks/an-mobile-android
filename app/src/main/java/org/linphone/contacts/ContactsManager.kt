@@ -61,6 +61,7 @@ import org.linphone.ui.main.model.isEndToEndEncryptionMandatory
 import org.linphone.utils.AppUtils
 import org.linphone.utils.ImageUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PhoneNumberCanonicalizer
 import org.linphone.utils.PhoneNumberUtils
 import org.linphone.utils.ShortcutUtils
 import java.io.FileNotFoundException
@@ -294,6 +295,20 @@ class ContactsManager
 
     @MainThread
     fun loadContacts(activity: MainActivity) {
+        if (!corePreferences.importNativeContacts) {
+            Log.i("$TAG Importing native contacts is disabled, not starting contacts loader")
+            coreContext.postOnCoreThread { core ->
+                val list = core.getFriendListByName(ContactLoader.NATIVE_ADDRESS_BOOK_FRIEND_LIST)
+                if (list != null) {
+                    Log.i("$TAG Removing previously imported native contacts")
+                    for (friend in list.friends) {
+                        list.removeFriend(friend)
+                    }
+                    core.removeFriendList(list)
+                }
+            }
+            return
+        }
         Log.i("$TAG Starting contacts loader")
         val manager = LoaderManager.getInstance(activity)
         val args = Bundle()
@@ -441,6 +456,31 @@ class ContactsManager
         return null
     }
 
+    /**
+     * Calls arrive as +14253338358, texts as 14253338358 and contacts hold whatever was typed, so
+     * an exact match misses the contact for one of them (#36). Try the other spellings, both as
+     * phone numbers and as the username of a SIP address saved on the contact.
+     */
+    @WorkerThread
+    private fun findContactByPhoneNumberVariants(address: Address, username: String): Friend? {
+        val variants = PhoneNumberCanonicalizer.lookupVariants(username, LinphoneUtils.getPhoneNumberRegion())
+        for (variant in variants) {
+            val byNumber = coreContext.core.findFriendByPhoneNumber(variant)
+            if (byNumber != null) {
+                Log.i("$TAG Found friend [${byNumber.name}] using phone number variant [$variant] of [$username]")
+                return byNumber
+            }
+            val variantAddress = address.clone()
+            variantAddress.username = variant
+            val byAddress = coreContext.core.findFriend(variantAddress)
+            if (byAddress != null) {
+                Log.i("$TAG Found friend [${byAddress.name}] using SIP address [${variantAddress.asStringUriOnly()}]")
+                return byAddress
+            }
+        }
+        return null
+    }
+
     @WorkerThread
     fun findContactByAddress(address: Address): Friend? {
         Log.i("$TAG Looking for friend matching SIP address [${address.asStringUriOnly()}]")
@@ -477,6 +517,7 @@ class ContactsManager
         return if (!username.isNullOrEmpty() && (username.startsWith("+") || username.isDigitsOnly())) {
             Log.i("$TAG Looking for friend using phone number [$username]")
             val foundUsingPhoneNumber = coreContext.core.findFriendByPhoneNumber(username)
+                ?: findContactByPhoneNumberVariants(address, username)
             if (foundUsingPhoneNumber != null) {
                 Log.i("$TAG Found friend [${foundUsingPhoneNumber.name}] matching phone number [$username]")
             }
@@ -897,10 +938,7 @@ fun Friend.getListOfSipAddressesAndPhoneNumbers(
         // phone numbers are disabled is secure mode unless linked to a SIP address
         val defaultAccount = LinphoneUtils.getDefaultAccount()
         val enablePhoneNumbers = hasPresenceInfo || !isEndToEndEncryptionMandatory()
-        val address = presenceAddress ?: core.interpretUrl(
-            phoneNumber,
-            LinphoneUtils.applyInternationalPrefix(defaultAccount)
-        )
+        val address = presenceAddress ?: LinphoneUtils.interpretUrl(core, phoneNumber, defaultAccount)
         address ?: continue
         if (removeDefaultAccountAddress && defaultAccountAddress != null && address.weakEqual(defaultAccountAddress)) {
             Log.i("[Contacts Manager] Removing from phone number presence extracted addresses current default account address")

@@ -514,7 +514,7 @@ class ContactViewModel
                 return
             }
 
-            val participants = arrayOf(remote)
+            val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote, account))
             val localAddress = account.params.identityAddress
             val existingChatRoom = core.searchChatRoom(params, localAddress, null, participants)
             if (existingChatRoom != null) {
@@ -629,7 +629,7 @@ class ContactViewModel
             val addresses = friend.addresses
             for (address in addresses) {
                 val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(address)
-                val participants = arrayOf(address)
+                val participants = arrayOf(LinphoneUtils.getChatPeerAddress(address, account))
                 val existingChatRoom = coreContext.core.searchChatRoom(params, localAddress, null, participants)
                 if (existingChatRoom != null) {
                     val conversationId = LinphoneUtils.getConversationId(existingChatRoom)

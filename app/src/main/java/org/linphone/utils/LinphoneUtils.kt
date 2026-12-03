@@ -107,8 +107,9 @@ class LinphoneUtils {
 
         /**
          * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
-         * +1 number's E.164 form without the plus (14253338358), under a sip: scheme whatever the
-         * account's identity uses; liblinphone treats sip: and sips: peers as different
+         * +1 number's E.164 form without the plus (14253338358), under the scheme in
+         * [app] chat_peer_scheme ("sip", the default, or "sips") whatever the account's identity
+         * uses; it must match the server's, as liblinphone treats sip: and sips: peers as different
          * conversations. Other countries' numbers are returned unchanged. A 1-on-1 conversation
          * must be both searched for and created with the address returned here, or it splits from
          * its inbound half.
@@ -133,7 +134,7 @@ class LinphoneUtils {
 
             val peer = address.clone()
             peer.username = e164.removePrefix("+")
-            peer.secure = false
+            peer.secure = corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
             Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
             return peer
         }

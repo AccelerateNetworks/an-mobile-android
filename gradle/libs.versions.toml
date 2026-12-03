@@ -31,15 +31,13 @@ coil = "3.6.3"
 dotsIndicator = "5.1.2"
 photoview = "2.3.0"
 openidAppauth = "0.11.1"
-linphone = "5.5.+"
+linphone = "5.5.39"
 junit = "4.13.2"
-libphonenumber = "9.0.45"
 androidxTestRunner = "1.6.2"
 androidxTestExtJunit = "1.2.1"
 androidxTestRules = "1.6.1"
 
 [libraries]
-libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTestRules" }

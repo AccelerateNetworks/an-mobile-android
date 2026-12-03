@@ -514,9 +514,9 @@ class ContactViewModel
                 return
             }
 
-            val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote, account))
+            val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote))
             val localAddress = account.params.identityAddress
-            val existingChatRoom = core.searchChatRoom(params, localAddress, null, participants)
+            val existingChatRoom = LinphoneUtils.searchOneToOneChatRoom(core, params, localAddress, participants)
             if (existingChatRoom != null) {
                 Log.i(
                     "$TAG Found existing conversation [${LinphoneUtils.getConversationId(
@@ -629,8 +629,8 @@ class ContactViewModel
             val addresses = friend.addresses
             for (address in addresses) {
                 val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(address)
-                val participants = arrayOf(LinphoneUtils.getChatPeerAddress(address, account))
-                val existingChatRoom = coreContext.core.searchChatRoom(params, localAddress, null, participants)
+                val participants = arrayOf(LinphoneUtils.getChatPeerAddress(address))
+                val existingChatRoom = LinphoneUtils.searchOneToOneChatRoom(coreContext.core, params, localAddress, participants)
                 if (existingChatRoom != null) {
                     val conversationId = LinphoneUtils.getConversationId(existingChatRoom)
                     Log.i("$TAG Found existing conversation with ID [$conversationId]")

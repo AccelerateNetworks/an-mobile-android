@@ -273,8 +273,6 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.coil.svg)
     implementation(libs.coil.video)
-    // https://github.com/google/libphonenumber/blob/master/LICENSE Apache v2.0
-    implementation(libs.libphonenumber)
     // https://github.com/tommybuonomo/dotsindicator/blob/master/LICENSE Apache v2.0
     implementation(libs.dots.indicator)
     // https://github.com/Baseflow/PhotoView/blob/master/LICENSE Apache v2.0

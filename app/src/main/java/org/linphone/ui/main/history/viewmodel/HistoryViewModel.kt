@@ -232,9 +232,9 @@ class HistoryViewModel
                     return@postOnCoreThread
                 }
 
-                val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote, account))
+                val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote))
                 val localAddress = account.params.identityAddress
-                val existingChatRoom = core.searchChatRoom(params, localAddress, null, participants)
+                val existingChatRoom = LinphoneUtils.searchOneToOneChatRoom(core, params, localAddress, participants)
                 if (existingChatRoom != null) {
                     Log.i(
                         "$TAG Found existing conversation [${LinphoneUtils.getConversationId(

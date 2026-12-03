@@ -61,7 +61,6 @@ import org.linphone.ui.main.model.isEndToEndEncryptionMandatory
 import org.linphone.utils.AppUtils
 import org.linphone.utils.ImageUtils
 import org.linphone.utils.LinphoneUtils
-import org.linphone.utils.PhoneNumberCanonicalizer
 import org.linphone.utils.PhoneNumberUtils
 import org.linphone.utils.ShortcutUtils
 import java.io.FileNotFoundException
@@ -463,7 +462,11 @@ class ContactsManager
      */
     @WorkerThread
     private fun findContactByPhoneNumberVariants(address: Address, username: String): Friend? {
-        val variants = PhoneNumberCanonicalizer.lookupVariants(username, LinphoneUtils.getPhoneNumberRegion())
+        val account = LinphoneUtils.getDefaultAccount() ?: return null
+        val e164 = PhoneNumberUtils.getE164(username, account) ?: return null
+        val variants = linkedSetOf(e164, e164.removePrefix("+"))
+        if (e164.startsWith("+1")) variants.add(e164.removePrefix("+1"))
+        variants.remove(username)
         for (variant in variants) {
             val byNumber = coreContext.core.findFriendByPhoneNumber(variant)
             if (byNumber != null) {
@@ -938,7 +941,7 @@ fun Friend.getListOfSipAddressesAndPhoneNumbers(
         // phone numbers are disabled is secure mode unless linked to a SIP address
         val defaultAccount = LinphoneUtils.getDefaultAccount()
         val enablePhoneNumbers = hasPresenceInfo || !isEndToEndEncryptionMandatory()
-        val address = presenceAddress ?: LinphoneUtils.interpretUrl(core, phoneNumber, defaultAccount)
+        val address = presenceAddress ?: LinphoneUtils.interpretUrl(phoneNumber, defaultAccount)
         address ?: continue
         if (removeDefaultAccountAddress && defaultAccountAddress != null && address.weakEqual(defaultAccountAddress)) {
             Log.i("[Contacts Manager] Removing from phone number presence extracted addresses current default account address")

@@ -97,21 +97,112 @@ class LinphoneUtils {
         }
 
         /**
-         * Same as [applyInternationalPrefix] but refuses to let liblinphone truncate
-         * numbers that are not national-length (an-mobile-android#49).
+         * Use instead of Core.interpretUrl for typed and contact input. When liblinphone applies the
+         * international prefix it keeps only the last national-length digits, so a mistyped
+         * 42533383589 would become +12533383589. Here a valid number becomes E.164 and anything else
+         * is kept as typed.
          */
         @WorkerThread
-        fun applyInternationalPrefix(input: String, account: Account? = null): Boolean {
-            val params = account?.params ?: getDefaultAccount()?.params
-            val apply = DialPrefixPolicy.shouldApplyPrefix(
-                input,
-                params?.useInternationalPrefixForCallsAndChats == true,
-                params?.internationalPrefix
-            )
-            if (!apply && params?.useInternationalPrefixForCallsAndChats == true) {
-                Log.i("$TAG Not applying international prefix to [$input], it is not a national-length number")
+        fun interpretUrl(input: String, account: Account? = getDefaultAccount()): Address? {
+            val core = coreContext.core
+            if (account == null || !applyInternationalPrefix(account) || !account.isPhoneNumber(input)) {
+                return core.interpretUrl(input, applyInternationalPrefix(account))
             }
-            return apply
+            val e164 = PhoneNumberUtils.getE164(input, account) ?: return core.interpretUrl(input, false)
+            val address = account.params.identityAddress?.clone() ?: return core.interpretUrl(e164, false)
+            address.setUsername(e164)
+            address.setDisplayName(null)
+            address.clean()
+            return address
+        }
+
+        /**
+         * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
+         * +1 number's E.164 form without the plus (14253338358), under the scheme in
+         * [app] chat_peer_scheme ("sip", the default, or "sips") whatever the account's identity
+         * uses; it must match the server's, as liblinphone treats sip: and sips: peers as different
+         * conversations. Other countries' numbers are returned unchanged. A 1-on-1 conversation
+         * must be both searched for and created with the address returned here, or it splits from
+         * its inbound half.
+         */
+        @WorkerThread
+        fun getChatPeerAddress(address: Address, account: Account? = null): Address {
+            val chatAccount = account ?: getDefaultAccount() ?: return address
+            val username = address.username ?: return address
+            if (!applyInternationalPrefix(chatAccount) ||
+                !address.domain.equals(chatAccount.params.domain, ignoreCase = true) ||
+                !chatAccount.isPhoneNumber(username)
+            ) {
+                return address
+            }
+
+            val e164 = PhoneNumberUtils.getE164(username, chatAccount)
+            if (e164 == null) {
+                Log.i("$TAG [$username] isn't a valid number for the account's country, using it as typed for chat peer [${address.asStringUriOnly()}]")
+                return address
+            }
+            if (!e164.startsWith("+1")) return address
+
+            val peer = address.clone()
+            peer.username = e164.removePrefix("+")
+            peer.secure = isChatPeerSecure()
+            Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
+            return peer
+        }
+
+        /**
+         * Use instead of Core.searchChatRoom to find a 1-on-1 conversation with a participant from
+         * [getChatPeerAddress]. The search matches participants ignoring the scheme, but incoming
+         * messages are filed by exact scheme, so a basic conversation found under the other scheme
+         * is treated as no match.
+         */
+        @WorkerThread
+        fun searchOneToOneChatRoom(
+            core: Core,
+            params: ConferenceParams?,
+            localAddress: Address?,
+            participants: Array<Address>
+        ): ChatRoom? {
+            val chatRoom = core.searchChatRoom(params, localAddress, null, participants) ?: return null
+            val peer = participants.firstOrNull() ?: return chatRoom
+            if (chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
+                chatRoom.peerAddress.secure != peer.secure
+            ) {
+                Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
+                return null
+            }
+            return chatRoom
+        }
+
+        @AnyThread
+        private fun isChatPeerSecure(): Boolean {
+            return corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
+        }
+
+        /**
+         * Returns the chat peer that new messages for a basic 1-on-1 conversation go to, when the
+         * conversation's peer is a chat peer address under the other scheme; null otherwise.
+         */
+        @WorkerThread
+        fun getSupersedingChatPeer(chatRoom: ChatRoom): Address? {
+            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
+                !chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
+            ) {
+                return null
+            }
+            val peer = chatRoom.peerAddress
+            if (peer.secure == isChatPeerSecure()) return null
+            val username = peer.username ?: return null
+            val account = chatRoom.account ?: getDefaultAccount() ?: return null
+            if (!username.startsWith("1") ||
+                !peer.domain.equals(account.params.domain, ignoreCase = true) ||
+                PhoneNumberUtils.getE164(username, account) != "+$username"
+            ) {
+                return null
+            }
+            val chatPeer = peer.clone()
+            chatPeer.secure = isChatPeerSecure()
+            return chatPeer
         }
 
         @WorkerThread
@@ -122,52 +213,6 @@ class LinphoneUtils {
                 return "$scheme:${address.domain}"
             }
             return "$scheme:$username@${address.domain}"
-        }
-
-        @WorkerThread
-        fun getPhoneNumberRegion(account: Account? = null): String {
-            val params = (account ?: getDefaultAccount())?.params
-            return PhoneNumberCanonicalizer.regionFor(
-                params?.internationalPrefixIsoCountryCode,
-                params?.internationalPrefix
-            )
-        }
-
-        /**
-         * Use instead of Core.interpretUrl for typed, tel: and contact input. When the account
-         * applies its prefix, a valid number becomes E.164 so every way of writing it reaches the
-         * same peer (#46); anything else goes through [applyInternationalPrefix] (#49).
-         */
-        @WorkerThread
-        fun interpretUrl(core: Core, input: String, account: Account? = null): Address? {
-            val params = (account ?: getDefaultAccount())?.params
-            if (params?.useInternationalPrefixForCallsAndChats == true) {
-                val e164 = PhoneNumberCanonicalizer.toE164(input, getPhoneNumberRegion(account))
-                if (e164 != null) {
-                    return core.interpretUrl(e164, false)
-                }
-            }
-            return core.interpretUrl(input, applyInternationalPrefix(input, account))
-        }
-
-        /**
-         * The address a 1-on-1 conversation with [address] must be searched for and created with,
-         * so it matches what AN's messaging service uses for the inbound half (#46).
-         */
-        @WorkerThread
-        fun getChatPeerAddress(address: Address, account: Account? = null): Address {
-            val params = (account ?: getDefaultAccount())?.params ?: return address
-            if (!params.useInternationalPrefixForCallsAndChats) return address
-            val username = address.username.orEmpty()
-            if (username.isEmpty() || !address.domain.equals(params.domain, ignoreCase = true)) return address
-
-            val peerUsername = PhoneNumberCanonicalizer.chatPeerUsername(username, getPhoneNumberRegion(account))
-            if (peerUsername == null || peerUsername == username) return address
-
-            val peer = address.clone()
-            peer.username = peerUsername
-            Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
-            return peer
         }
 
         @WorkerThread
@@ -226,7 +271,7 @@ class LinphoneUtils {
                 return address
             } else if (addressesCount == 0 && numbersCount == 1 && enablePhoneNumbers) {
                 val number = friend.phoneNumbers.first()
-                val address = interpretUrl(friend.core, number)
+                val address = interpretUrl(number)
                 if (address != null) {
                     Log.i("$TAG Only 1 phone number found for contact [${friend.name}], using it")
                     return address

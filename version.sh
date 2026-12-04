@@ -1,5 +1,5 @@
 #!/bin/sh
-tag="$(git describe --abbrev=0)"
+tag="$(git describe --tags --abbrev=0 --match 'an-*')"
 commits="$(git rev-list ${tag}..HEAD --count)"
 if [ "${commits}" = "0" ]; then
   echo "${tag}"

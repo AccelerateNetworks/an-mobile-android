@@ -718,6 +718,12 @@ class CoreContext
         val gitVersion = AppUtils.getString(org.linphone.R.string.linphone_app_version)
         val gitBranch = AppUtils.getString(org.linphone.R.string.linphone_app_branch)
         Log.i("VERSION=${BuildConfig.VERSION_NAME} / ${BuildConfig.VERSION_CODE} ($gitVersion from $gitBranch branch)")
+        Log.i(
+            "AN BUILD=${AppUtils.getString(org.linphone.R.string.an_build_number)} " +
+                "${AppUtils.getString(org.linphone.R.string.an_git_tag)} " +
+                "${AppUtils.getString(org.linphone.R.string.an_git_commit)} " +
+                "[${AppUtils.getString(org.linphone.R.string.an_git_branch)}]"
+        )
         Log.i("PACKAGE=${BuildConfig.APPLICATION_ID}")
         Log.i("BUILD TYPE=${BuildConfig.BUILD_TYPE}")
         Log.i("=========================================")
@@ -1424,7 +1430,9 @@ class CoreContext
 
         val appName = context.getString(org.linphone.R.string.app_name)
         val androidVersion = BuildConfig.VERSION_NAME
-        val userAgent = "${appName}Android/$androidVersion ($deviceName) LinphoneSDK"
+        val buildNumber = context.getString(org.linphone.R.string.an_build_number)
+        val gitTag = context.getString(org.linphone.R.string.an_git_tag)
+        val userAgent = "${appName}Android/$androidVersion.$buildNumber+$gitTag ($deviceName) LinphoneSDK"
         val sdkVersion = context.getString(R.string.linphone_sdk_version)
         val sdkBranch = context.getString(R.string.linphone_sdk_branch)
         val sdkUserAgent = "$sdkVersion ($sdkBranch)"

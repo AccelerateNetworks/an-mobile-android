@@ -387,7 +387,7 @@ abstract class AddressSelectionViewModel
                 }
 
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
-                    val requestAddress = LinphoneUtils.interpretUrl(currentFilter) ?: address
+                    val requestAddress = LinphoneUtils.interpretDialInput(currentFilter) ?: address
                     val model = ConversationContactOrSuggestionModel(requestAddress) {
                         coreContext.startAudioCall(requestAddress)
                     }

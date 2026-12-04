@@ -123,6 +123,21 @@ class LinphoneUtils {
         }
 
         /**
+         * Use instead of [interpretUrl] for what the user typed to place a call. A vanity number
+         * such as 1-800-FLOWERS becomes its keypad digits only when those digits are a valid number
+         * for the account's country; anything else, a SIP username such as 2fast4u included, is
+         * interpreted as typed.
+         */
+        @WorkerThread
+        fun interpretDialInput(input: String, account: Account? = getDefaultAccount()): Address? {
+            val digits = VanityNumber.toDigits(input)
+            if (digits != null && account != null && PhoneNumberUtils.getE164(digits, account) != null) {
+                return interpretUrl(digits, account)
+            }
+            return interpretUrl(input, account)
+        }
+
+        /**
          * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
          * +1 number's E.164 form without the plus (14253338358), under the scheme in
          * [app] chat_peer_scheme ("sip", the default, or "sips") whatever the account's identity

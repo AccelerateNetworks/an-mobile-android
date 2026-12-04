@@ -24,7 +24,6 @@ import androidx.annotation.WorkerThread
 import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import org.linphone.LinphoneApplication.Companion.coreContext
-import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.core.Address
 import org.linphone.core.ChatRoom
@@ -33,7 +32,6 @@ import org.linphone.core.Conference
 import org.linphone.core.Friend
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.viewmodel.AddressSelectionViewModel
-import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 
@@ -106,7 +104,7 @@ class StartConversationViewModel
 
             operationInProgress.postValue(true)
 
-            val groupChatRoomSubject = subject.value.orEmpty()
+            val groupChatRoomSubject = subject.value.orEmpty().trim()
             val params = coreContext.core.createConferenceParams(null)
             params.isChatEnabled = true
             params.isGroupEnabled = true
@@ -119,7 +117,6 @@ class StartConversationViewModel
             params.account = account
 
             val chatParams = params.chatParams ?: return@postOnCoreThread
-            chatParams.ephemeralLifetime = 0 // Make sure ephemeral is disabled by default
             chatParams.backend = ChatRoom.Backend.FlexisipChat
 
             val participants = arrayListOf<Address>()
@@ -171,35 +168,8 @@ class StartConversationViewModel
 
         operationInProgress.postValue(true)
 
-        val params = coreContext.core.createConferenceParams(null)
-        params.isChatEnabled = true
-        params.isGroupEnabled = false
-        params.subject = AppUtils.getString(R.string.conversation_one_to_one_hidden_subject)
-        params.account = account
-
-        val chatParams = params.chatParams ?: return
-        chatParams.ephemeralLifetime = 0 // Make sure ephemeral is disabled by default
-
-        val sameDomain = remote.domain == corePreferences.defaultDomain && remote.domain == account.params.domain
-        if (account.params.instantMessagingEncryptionMandatory && sameDomain) {
-            Log.i("$TAG Account is in secure mode & domain matches, creating an E2E encrypted conversation")
-            chatParams.backend = ChatRoom.Backend.FlexisipChat
-            params.securityLevel = Conference.SecurityLevel.EndToEnd
-        } else if (!account.params.instantMessagingEncryptionMandatory) {
-            if (LinphoneUtils.isEndToEndEncryptedChatAvailable(core)) {
-                Log.i(
-                    "$TAG Account is in interop mode but LIME is available, creating an E2E encrypted conversation"
-                )
-                chatParams.backend = ChatRoom.Backend.FlexisipChat
-                params.securityLevel = Conference.SecurityLevel.EndToEnd
-            } else {
-                Log.i(
-                    "$TAG Account is in interop mode but LIME isn't available, creating a SIP simple conversation"
-                )
-                chatParams.backend = ChatRoom.Backend.Basic
-                params.securityLevel = Conference.SecurityLevel.None
-            }
-        } else {
+        val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(remote)
+        if (params == null) {
             Log.e(
                 "$TAG Account is in secure mode, can't chat with SIP address of different domain [${remote.asStringUriOnly()}]"
             )
@@ -208,16 +178,16 @@ class StartConversationViewModel
             return
         }
 
-        val participants = arrayOf(remote)
+        val participants = arrayOf(LinphoneUtils.getChatPeerAddress(remote))
         val localAddress = account.params.identityAddress
-        val existingChatRoom = core.searchChatRoom(params, localAddress, null, participants)
+        val existingChatRoom = LinphoneUtils.searchOneToOneChatRoom(core, params, localAddress, participants)
         if (existingChatRoom == null) {
             Log.i(
                 "$TAG No existing 1-1 conversation between local account [${localAddress?.asStringUriOnly()}] and remote [${remote.asStringUriOnly()}] was found for given parameters, let's create it"
             )
             val chatRoom = core.createChatRoom(params, participants)
             if (chatRoom != null) {
-                if (chatParams.backend == ChatRoom.Backend.FlexisipChat) {
+                if (params.chatParams?.backend == ChatRoom.Backend.FlexisipChat) {
                     val state = chatRoom.state
                     if (state == ChatRoom.State.Created) {
                         val id = LinphoneUtils.getConversationId(chatRoom)

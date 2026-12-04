@@ -53,7 +53,6 @@ import org.linphone.contacts.ContactsManager
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
 import org.linphone.telecom.TelecomManager
-import org.linphone.ui.call.CallActivity
 import org.linphone.utils.ActivityMonitor
 import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioUtils
@@ -61,6 +60,7 @@ import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
 import org.linphone.utils.ProvisioningUrl
+import org.linphone.utils.PushTokenRedactor
 
 class CoreContext
     @UiThread
@@ -291,6 +291,21 @@ class CoreContext
                         val previous = corePreferences.provisioningRollbackUri.takeIf { it.isNotEmpty() }
                         Log.w("$TAG Remote provisioning from [$provisioningUri] failed, restoring [$previous]")
                         core.provisioningUri = previous
+                        if (core.provisioningUri != previous) {
+                            // liblinphone refuses a URI it can't parse (set_provisioning_uri returns -1)
+                            // and leaves the failed one in misc/config-uri, which would be retried on
+                            // every launch with no rollback left to recover it (#45). Disable remote
+                            // provisioning instead; existing accounts are kept untouched.
+                            Log.e(
+                                "$TAG Failed to restore previous provisioning URI [$previous], core kept [${core.provisioningUri}]; disabling remote provisioning"
+                            )
+                            core.provisioningUri = null
+                            if (!core.provisioningUri.isNullOrEmpty()) {
+                                core.config.cleanEntry("misc", "config-uri")
+                                core.config.sync()
+                            }
+                            removeAccountsKeepingHistory(core)
+                        }
                         clearProvisioningRollback()
                     }
                     ConfiguringState.Successful -> {
@@ -357,7 +372,13 @@ class CoreContext
             )
             when (currentState) {
                 Call.State.IncomingReceived -> {
-                    if (corePreferences.autoAnswerEnabled) {
+                    if (corePreferences.doNotDisturb) {
+                        // Do not disturb wins over auto answer; the call still lands in history
+                        Log.w(
+                            "$TAG Do not disturb is enabled, declining incoming call [${call.remoteAddress.asStringUriOnly()}] with Busy"
+                        )
+                        call.decline(Reason.Busy)
+                    } else if (corePreferences.autoAnswerEnabled) {
                         val autoAnswerDelay = corePreferences.autoAnswerDelay
                         if (autoAnswerDelay == 0) {
                             Log.w("$TAG Auto answering call immediately")
@@ -407,6 +428,20 @@ class CoreContext
                     postOnMainThread {
                         showCallActivity()
                     }
+
+                    if (previousCallState == Call.State.IncomingEarlyMedia && core.ringDuringIncomingEarlyMedia && !LinphoneUtils.isVideoEnabled(call)) {
+                        Log.i("$TAG Audio call is in Connected state and was in IncomingEarlyMedia before with ring during early media enabled")
+                        val earpiece = core.audioDevices.find {
+                            it.type == AudioDevice.Type.Earpiece
+                        }
+                        if (earpiece != null) {
+                            Log.i("$TAG Switching audio back to earpiece ([${earpiece.id}])")
+                            call.outputAudioDevice = earpiece
+                        } else {
+                            Log.w("$TAG No earpiece device found")
+                        }
+                    }
+
                     if (corePreferences.routeAudioToBluetoothWhenPossible) {
                         Log.i("$TAG Call is connected, trying to route audio to either bluetooth, hearing aid, headphones or headset if available")
                         AudioUtils.routeAudioToAnyConnectedAudioDeviceOtherThanEarpieceAndSpeaker(call)
@@ -562,6 +597,7 @@ class CoreContext
             Log.i(
                 "$TAG New account configured: [${account.params.identityAddress?.asStringUriOnly()}]"
             )
+            applyUsDialPlan(account)
             if (!account.params.isPushNotificationAvailable) {
 //                if (!corePreferences.keepServiceAlive) {
 //                    Log.w(
@@ -620,17 +656,18 @@ class CoreContext
             level: LogLevel,
             message: String
         ) {
+            val redacted = PushTokenRedactor.redact(message)
             if (logcatEnabled) {
                 when (level) {
-                    LogLevel.Error -> android.util.Log.e(domain, message)
-                    LogLevel.Warning -> android.util.Log.w(domain, message)
-                    LogLevel.Message -> android.util.Log.i(domain, message)
-                    LogLevel.Fatal -> android.util.Log.wtf(domain, message)
-                    else -> android.util.Log.d(domain, message)
+                    LogLevel.Error -> android.util.Log.e(domain, redacted)
+                    LogLevel.Warning -> android.util.Log.w(domain, redacted)
+                    LogLevel.Message -> android.util.Log.i(domain, redacted)
+                    LogLevel.Fatal -> android.util.Log.wtf(domain, redacted)
+                    else -> android.util.Log.d(domain, redacted)
                 }
             }
             if (crashlyticsAvailable && crashlyticsEnabled) {
-                FirebaseCrashlytics.getInstance().log("[$domain] [${level.name}] $message")
+                FirebaseCrashlytics.getInstance().log("[$domain] [${level.name}] $redacted")
             }
         }
     }
@@ -681,6 +718,12 @@ class CoreContext
         val gitVersion = AppUtils.getString(org.linphone.R.string.linphone_app_version)
         val gitBranch = AppUtils.getString(org.linphone.R.string.linphone_app_branch)
         Log.i("VERSION=${BuildConfig.VERSION_NAME} / ${BuildConfig.VERSION_CODE} ($gitVersion from $gitBranch branch)")
+        Log.i(
+            "AN BUILD=${AppUtils.getString(org.linphone.R.string.an_build_number)} " +
+                "${AppUtils.getString(org.linphone.R.string.an_git_tag)} " +
+                "${AppUtils.getString(org.linphone.R.string.an_git_commit)} " +
+                "[${AppUtils.getString(org.linphone.R.string.an_git_branch)}]"
+        )
         Log.i("PACKAGE=${BuildConfig.APPLICATION_ID}")
         Log.i("BUILD TYPE=${BuildConfig.BUILD_TYPE}")
         Log.i("=========================================")
@@ -744,7 +787,7 @@ class CoreContext
         paths.add(context.filesDir?.absolutePath.orEmpty())
         val pathsArray = arrayOfNulls<String>(paths.size)
         paths.toArray(pathsArray)
-        core.setChatMessageFilesDirectories(pathsArray)
+        core.chatMessageFilesDirectories = pathsArray
         for (path in paths) {
             Log.i("$TAG Adding path [$path] to list of directories from which Core is allowed to delete files from")
         }
@@ -805,6 +848,10 @@ class CoreContext
             Log.i("$TAG No configuration migration required")
         }
 
+        for (account in core.accountList) {
+            applyUsDialPlan(account)
+        }
+
         contactsManager.onCoreStarted(core)
         telecomManager.onCoreStarted(core)
         notificationsManager.onCoreStarted(core, oldVersion < 600000) // Re-create channels when migrating from a non 6.0 version
@@ -827,21 +874,12 @@ class CoreContext
                 PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
                 "${context.packageName};proximity_sensor"
             )
-            val sensorManager = context.getSystemService(SENSOR_SERVICE) as SensorManager
-            val proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
-            val added = sensorManager.registerListener(proximitySensorListener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
-            if (!added) {
-                Log.e("$TAG Failed to add proximity sensor listener!")
-            }
         }
     }
 
     @WorkerThread
     private fun onCoreStopped() {
         Log.w("$TAG Core is being shut down, notifying managers so they can remove their listeners and do some cleanup if needed")
-        val sensorManager = context.getSystemService(SENSOR_SERVICE) as SensorManager
-        sensorManager.unregisterListener(proximitySensorListener)
-
         contactsManager.onCoreStopped(core)
         telecomManager.onCoreStopped(core)
         notificationsManager.onCoreStopped(core)
@@ -930,6 +968,16 @@ class CoreContext
         }
     }
 
+    @AnyThread
+    fun postOnMainThreadDelayed(
+        @UiThread lambda: () -> Unit,
+        delay: Long
+    ) {
+        mainThread.postDelayed({
+            lambda.invoke()
+        }, delay)
+    }
+
     @UiThread
     fun onForeground() {
         postOnCoreThread {
@@ -994,6 +1042,25 @@ class CoreContext
             "$TAG Remote provisioning URI set to [$url] (rollback is [${corePreferences.provisioningRollbackUri}])"
         )
         return true
+    }
+
+    /**
+     * Removes every SIP account and its credentials after an unrecoverable provisioning failure,
+     * so the assistant is shown again (#45). Uses removeAccount, not removeAccountWithData: call
+     * logs, conversations and meetings stay on the device and reappear if the same account is
+     * provisioned again.
+     */
+    @WorkerThread
+    private fun removeAccountsKeepingHistory(core: Core) {
+        for (account in core.accountList) {
+            val identity = account.params.identityAddress?.asStringUriOnly()
+            val authInfo = account.findAuthInfo()
+            if (authInfo != null) {
+                core.removeAuthInfo(authInfo)
+            }
+            core.removeAccount(account)
+            Log.w("$TAG Removed account [$identity] (history kept) after failed provisioning rollback")
+        }
     }
 
     /**
@@ -1173,15 +1240,40 @@ class CoreContext
                     val newAddress = address.clone()
                     newAddress.domain = identityDomain
 
-                    core.inviteAddressWithParams(newAddress, params)
-                    Log.i("$TAG Starting call to [${newAddress.asStringUriOnly()}]")
+                    val call = core.inviteAddressWithParams(newAddress, params)
+                    if (call == null) {
+                        onOutgoingCallRefused(newAddress)
+                    } else {
+                        Log.i("$TAG Starting call to [${newAddress.asStringUriOnly()}]")
+                    }
                     return
                 }
             }
         }
 
-        core.inviteAddressWithParams(address, params)
-        Log.i("$TAG Starting call to [${address.asStringUriOnly()}]")
+        val call = core.inviteAddressWithParams(address, params)
+        if (call == null) {
+            onOutgoingCallRefused(address)
+        } else {
+            Log.i("$TAG Starting call to [${address.asStringUriOnly()}]")
+        }
+    }
+
+    /**
+     * The core refused to create the call (most often: another call is still ringing). Without
+     * this, tapping call silently did nothing (an-mobile-ios#58, same on Android).
+     */
+    @WorkerThread
+    private fun onOutgoingCallRefused(address: Address) {
+        Log.e("$TAG Core refused to start a call to [${address.asStringUriOnly()}]")
+        showRedToastEvent.postValue(
+            Event(
+                Pair(
+                    org.linphone.R.string.call_outgoing_refused_toast,
+                    org.linphone.R.drawable.warning_circle
+                )
+            )
+        )
     }
 
     @WorkerThread
@@ -1271,11 +1363,7 @@ class CoreContext
     @UiThread
     fun showCallActivity() {
         Log.i("$TAG Starting Call activity")
-        val intent = Intent(context, CallActivity::class.java)
-        // This flag is required to start an Activity from a Service context
-        intent.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-        )
+        val intent = LinphoneUtils.getCallActivityIntent(context)
         val options = Compatibility.getPendingIntentActivityOptions(true)
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -1342,7 +1430,9 @@ class CoreContext
 
         val appName = context.getString(org.linphone.R.string.app_name)
         val androidVersion = BuildConfig.VERSION_NAME
-        val userAgent = "${appName}Android/$androidVersion ($deviceName) LinphoneSDK"
+        val buildNumber = context.getString(org.linphone.R.string.an_build_number)
+        val gitTag = context.getString(org.linphone.R.string.an_git_tag)
+        val userAgent = "${appName}Android/$androidVersion.$buildNumber+$gitTag ($deviceName) LinphoneSDK"
         val sdkVersion = context.getString(R.string.linphone_sdk_version)
         val sdkBranch = context.getString(R.string.linphone_sdk_branch)
         val sdkUserAgent = "$sdkVersion ($sdkBranch)"
@@ -1363,6 +1453,18 @@ class CoreContext
                 account.params = clone
             }
         }
+    }
+
+    @WorkerThread
+    private fun applyUsDialPlan(account: Account) {
+        val params = account.params
+        if (!params.internationalPrefix.isNullOrEmpty()) return
+
+        val clone = params.clone()
+        clone.internationalPrefix = "1"
+        clone.internationalPrefixIsoCountryCode = "US"
+        Log.i("$TAG Setting international prefix [1](US) on account [${params.identityAddress?.asStringUriOnly()}]")
+        account.params = clone
     }
 
     @WorkerThread
@@ -1422,8 +1524,12 @@ class CoreContext
         core.config.setBool("misc", "hide_empty_chat_rooms", true)
 
         // Replace old URLs by new ones
-        if (corePreferences.checkForUpdateServerUrl == "https://www.linphone.org/releases") {
-            corePreferences.checkForUpdateServerUrl = "https://download.linphone.org/releases"
+        // AN: check for updates against our server, as iOS does, never against stock Linphone
+        // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
+        val updateServerUrl = corePreferences.checkForUpdateServerUrl
+        if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
+            Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
+            corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
         }
         if (core.fileTransferServer == "https://www.linphone.org:444/lft.php") {
             core.fileTransferServer = "https://files.linphone.org/http-file-transfer-server/hft.php"
@@ -1465,8 +1571,18 @@ class CoreContext
             if (enable && !proximityWakeLock.isHeld) {
                 Log.i("$TAG Acquiring proximity sensor wake lock for 2 hours")
                 proximityWakeLock.acquire(7200 * 1000L) // 2 hours
+
+                val sensorManager = context.getSystemService(SENSOR_SERVICE) as SensorManager
+                val proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+                val added = sensorManager.registerListener(proximitySensorListener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
+                if (!added) {
+                    Log.e("$TAG Failed to add proximity sensor listener!")
+                }
             } else if (!enable && proximityWakeLock.isHeld) {
                 Log.i("$TAG Releasing proximity sensor wake lock")
+                val sensorManager = context.getSystemService(SENSOR_SERVICE) as SensorManager
+                sensorManager.unregisterListener(proximitySensorListener)
+
                 proximityWakeLock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
             }
         }

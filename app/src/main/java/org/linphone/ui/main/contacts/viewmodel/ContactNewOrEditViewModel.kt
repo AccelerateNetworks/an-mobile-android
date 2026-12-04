@@ -22,6 +22,7 @@ package org.linphone.ui.main.contacts.viewmodel
 import androidx.annotation.AnyThread
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
+import androidx.core.net.toUri
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -39,10 +40,11 @@ import org.linphone.core.SubscribePolicy
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.contacts.model.NewOrEditNumberOrAddressModel
+import org.linphone.utils.DialPrefixPolicy
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
-import androidx.core.net.toUri
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.SipAddressInput
 
 class ContactNewOrEditViewModel
     @UiThread
@@ -123,7 +125,7 @@ class ContactNewOrEditViewModel
                 for (address in friend.addresses) {
                     val sipAddress = address.asStringUriOnly()
                     // Prevents showing presence address as editable when in fact it's not
-                    if (!LinphoneUtils.isSipAddressLinkedToPhoneNumberByPresence(friend, sipAddress)) {
+                    if (!LinphoneUtils.isSipAddressLinkedToPhoneNumberByPresence(friend, address)) {
                         addSipAddress(sipAddress)
                         sipAddressesBeforeEdit.add(sipAddress)
                     } else {
@@ -412,6 +414,10 @@ class ContactNewOrEditViewModel
         val toKeep = arrayListOf<Address>()
         for (address in sipAddresses) {
             val data = address.value.value.orEmpty().trim()
+            if (data.isNotEmpty() && SipAddressInput.phoneNumberIn(data) != null) {
+                // Saved as a phone number by updatePhoneNumbers() instead (#36)
+                continue
+            }
             if (data.isNotEmpty()) {
                 val parsedAddress = core.interpretUrl(data, false)
                 if (parsedAddress != null) {
@@ -469,6 +475,17 @@ class ContactNewOrEditViewModel
             if (data.isNotEmpty()) {
                 val phoneNumber = Factory.instance().createFriendPhoneNumber(data, label)
                 toKeep.add(phoneNumber)
+            }
+        }
+        // Digits typed before the '@' of a SIP address field are a phone number (#36)
+        for (address in sipAddresses) {
+            val number = SipAddressInput.phoneNumberIn(address.value.value.orEmpty()) ?: continue
+            val alreadyThere = toKeep.any {
+                DialPrefixPolicy.dialableDigits(it.phoneNumber.orEmpty()) == number
+            }
+            if (!alreadyThere) {
+                Log.i("$TAG SIP address field [${address.value.value}] holds a phone number, saving [$number] as one")
+                toKeep.add(Factory.instance().createFriendPhoneNumber(number, ""))
             }
         }
         val toRemove = arrayListOf<FriendPhoneNumber>()

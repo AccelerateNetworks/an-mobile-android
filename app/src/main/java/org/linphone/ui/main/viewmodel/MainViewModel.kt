@@ -55,6 +55,7 @@ class MainViewModel
         private const val TAG = "[Main ViewModel]"
 
         const val NONE = 0
+        const val DO_NOT_DISTURB_ENABLED = 3
         const val MWI_MESSAGES_WAITING = 4
         const val NON_DEFAULT_ACCOUNT_NOTIFICATIONS = 5
         const val NON_DEFAULT_ACCOUNT_NOT_CONNECTED = 10
@@ -95,6 +96,10 @@ class MainViewModel
     }
 
     val askFullScreenIntentPermissionEvent: MutableLiveData<Event<Boolean>> by lazy {
+        MutableLiveData()
+    }
+
+    val askAccessLocalNetworkPermissionEvent: MutableLiveData<Event<Boolean>> by lazy {
         MutableLiveData()
     }
 
@@ -239,6 +244,7 @@ class MainViewModel
                         )
                         addAlert(NON_DEFAULT_ACCOUNT_NOT_CONNECTED, label)
                     }
+                    checkAccessLocalNetworkPermission()
                 }
                 RegistrationState.Ok -> {
                     removeAlert(NETWORK_NOT_REACHABLE) // Just in case
@@ -401,6 +407,7 @@ class MainViewModel
         }
 
         updateMissingPermissionAlert()
+        updateDoNotDisturbAlert()
 
         if (VFS.isEnabled(coreContext.context)) {
             val cache = corePreferences.vfsCachePath
@@ -422,6 +429,19 @@ class MainViewModel
 
         coreContext.postOnCoreThread { core ->
             core.removeListener(coreListener)
+        }
+    }
+
+    @UiThread
+    fun updateDoNotDisturbAlert() {
+        coreContext.postOnCoreThread {
+            val shown = alertsList.any { it.first == DO_NOT_DISTURB_ENABLED }
+            if (corePreferences.doNotDisturb && !shown) {
+                val label = AppUtils.getString(R.string.do_not_disturb_enabled_alert)
+                addAlert(DO_NOT_DISTURB_ENABLED, label)
+            } else if (!corePreferences.doNotDisturb && shown) {
+                removeAlert(DO_NOT_DISTURB_ENABLED)
+            }
         }
     }
 
@@ -653,7 +673,7 @@ class MainViewModel
                 NETWORK_NOT_REACHABLE -> {
                     R.drawable.wifi_slash
                 }
-                SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED, FULL_SCREEN_INTENTS_PERMISSION_NOT_GRANTED -> {
+                SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED, FULL_SCREEN_INTENTS_PERMISSION_NOT_GRANTED, DO_NOT_DISTURB_ENABLED -> {
                     R.drawable.bell_slash
                 }
                 else -> {
@@ -699,7 +719,7 @@ class MainViewModel
     @WorkerThread
     private fun checkFullScreenIntentNotificationPermission() {
         if (!Compatibility.hasFullScreenIntentPermission(coreContext.context)) {
-            Log.w("$TAG USE_FULL_SCREEN_INTENT seems to be not granted!")
+            Log.w("$TAG USE_FULL_SCREEN_INTENT permission seems to be not granted!")
             val label = AppUtils.getString(R.string.full_screen_intent_permission_not_granted)
             coreContext.postOnCoreThread {
                 addAlert(FULL_SCREEN_INTENTS_PERMISSION_NOT_GRANTED, label)
@@ -713,13 +733,21 @@ class MainViewModel
     @WorkerThread
     private fun checkPostNotificationsPermission() {
         if (!Compatibility.isPostNotificationsPermissionGranted(coreContext.context)) {
-            Log.w("$TAG POST_NOTIFICATIONS seems to be not granted!")
+            Log.w("$TAG POST_NOTIFICATIONS permission seems to be not granted!")
             val label = AppUtils.getString(R.string.post_notifications_permission_not_granted)
             coreContext.postOnCoreThread {
                 addAlert(SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED, label)
             }
         } else {
             removeAlert(SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED)
+        }
+    }
+
+    @WorkerThread
+    private fun checkAccessLocalNetworkPermission() {
+        if (!Compatibility.isAccessLocalNetworkPermissionGranted(coreContext.context)) {
+            Log.w("$TAG ACCESS_LOCAL_NETWORK permission seems to be not granted!")
+            askAccessLocalNetworkPermissionEvent.postValue(Event(true))
         }
     }
 

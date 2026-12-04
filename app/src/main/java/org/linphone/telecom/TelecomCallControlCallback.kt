@@ -175,18 +175,24 @@ class TelecomCallControlCallback(
     private fun callEnded() {
         val reason = call.reason
         val direction = call.dir
+        // An incoming call the caller hung up before we answered ends with no particular
+        // reason, but its call log is marked as missed: report it as such instead of LOCAL
+        val missed = direction == Call.Dir.Incoming && call.callLog.status == Call.Status.Missed
         scope.launch {
-            val disconnectCause = when (reason) {
-                Reason.NotAnswered -> DisconnectCause.REMOTE
-                Reason.Declined -> DisconnectCause.REJECTED
-                Reason.Busy -> {
-                    if (direction == Call.Dir.Incoming) {
-                        DisconnectCause.MISSED
-                    } else {
-                        DisconnectCause.BUSY
+            val disconnectCause = when {
+                missed -> DisconnectCause.MISSED
+                else -> when (reason) {
+                    Reason.NotAnswered -> DisconnectCause.REMOTE
+                    Reason.Declined -> DisconnectCause.REJECTED
+                    Reason.Busy -> {
+                        if (direction == Call.Dir.Incoming) {
+                            DisconnectCause.MISSED
+                        } else {
+                            DisconnectCause.BUSY
+                        }
                     }
+                    else -> DisconnectCause.LOCAL
                 }
-                else -> DisconnectCause.LOCAL
             }
             Log.i("$TAG Disconnecting [${if (direction == Call.Dir.Incoming)"incoming" else "outgoing"}] call with cause [${disconnectCauseToString(disconnectCause)}] because it has ended with reason [$reason]")
             try {

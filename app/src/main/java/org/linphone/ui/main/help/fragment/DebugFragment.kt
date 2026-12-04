@@ -37,6 +37,8 @@ import org.linphone.ui.main.MainActivity
 import org.linphone.ui.main.fragment.GenericMainFragment
 import org.linphone.ui.main.help.viewmodel.HelpViewModel
 import org.linphone.utils.AppUtils
+import org.linphone.utils.ConfirmationDialogModel
+import org.linphone.utils.DialogUtils
 
 class DebugFragment : GenericMainFragment() {
     private lateinit var binding: HelpDebugFragmentBinding
@@ -76,6 +78,10 @@ class DebugFragment : GenericMainFragment() {
             val label = getString(R.string.help_troubleshooting_sdk_version_title)
             val value = viewModel.sdkVersion.value.orEmpty()
             AppUtils.copyToClipboard(requireContext(), label, value)
+        }
+
+        binding.setCleanLogsClickListener {
+            showCleanLogsConfirmationDialog()
         }
 
         viewModel.debugLogsCleanedEvent.observe(viewLifecycleOwner) {
@@ -145,5 +151,27 @@ class DebugFragment : GenericMainFragment() {
                 }
             }
         }
+    }
+
+    private fun showCleanLogsConfirmationDialog() {
+        // Clean logs sits next to Send logs and is easy to tap by mistake (an-mobile-ios#11, same here)
+        val model = ConfirmationDialogModel()
+        val dialog = DialogUtils.getCleanDebugLogsConfirmationDialog(requireActivity(), model)
+
+        model.dismissEvent.observe(viewLifecycleOwner) {
+            it.consume {
+                dialog.dismiss()
+            }
+        }
+
+        model.confirmEvent.observe(viewLifecycleOwner) {
+            it.consume {
+                Log.w("[Debug Fragment] Cleaning debug logs")
+                viewModel.cleanLogs()
+                dialog.dismiss()
+            }
+        }
+
+        dialog.show()
     }
 }

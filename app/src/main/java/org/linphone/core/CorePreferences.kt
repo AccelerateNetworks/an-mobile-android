@@ -194,6 +194,13 @@ class CorePreferences
         }
 
     @get:AnyThread @set:WorkerThread
+    var doNotDisturb: Boolean
+        get() = config.getBool("app", "do_not_disturb", false)
+        set(value) {
+            config.setBool("app", "do_not_disturb", value)
+        }
+
+    @get:AnyThread @set:WorkerThread
     var autoAnswerEnabled: Boolean
         get() = config.getBool("app", "auto_answer", false)
         set(value) {
@@ -444,6 +451,12 @@ class CorePreferences
     @get:AnyThread
     val hideAssistantCreateAccount: Boolean
         get() = config.getBool("ui", "assistant_hide_create_account", false)
+
+    // When false the device address book is never requested nor read, only provisioned/remote
+    // contacts are shown (an-mobile-ios#23 / Android parity)
+    @get:AnyThread
+    val importNativeContacts: Boolean
+        get() = config.getBool("app", "import_native_contacts", true)
 
     @get:AnyThread
     val hideAssistantScanQrCode: Boolean

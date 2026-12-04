@@ -27,6 +27,7 @@ import org.linphone.core.ChatMessage
 import org.linphone.core.ChatMessageListenerStub
 import org.linphone.core.ChatMessageReaction
 import org.linphone.core.tools.Log
+import org.linphone.utils.LinphoneUtils
 
 class MessageReactionsModel
     @WorkerThread
@@ -102,6 +103,10 @@ class MessageReactionsModel
                 ) {
                     if (isOurOwn) {
                         coreContext.postOnCoreThread {
+                            if (LinphoneUtils.getSupersedingChatPeer(chatMessage.chatRoom) != null) {
+                                Log.w("$TAG Not removing our reaction for message [${chatMessage.messageId}], its conversation has been superseded")
+                                return@postOnCoreThread
+                            }
                             Log.i(
                                 "$TAG Removing our own reaction for message [${chatMessage.messageId}]"
                             )

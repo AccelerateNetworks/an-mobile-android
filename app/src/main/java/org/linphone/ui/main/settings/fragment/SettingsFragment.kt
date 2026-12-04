@@ -325,6 +325,10 @@ class SettingsFragment : GenericMainFragment() {
             binding.tunnelSettings.tunnelModeSpinner.setSelection(index)
         }
 
+        viewModel.doNotDisturb.observe(viewLifecycleOwner) {
+            sharedViewModel.refreshDoNotDisturbAlertEvent.postValue(Event(true))
+        }
+
         viewModel.forceRefreshMeetingsListEvent.observe(viewLifecycleOwner) {
             it.consume {
                 sharedViewModel.forceRefreshMeetingsListEvent.postValue(Event(true))

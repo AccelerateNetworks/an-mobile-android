@@ -21,6 +21,49 @@
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"
+            android:onClick="@{() -> viewModel.toggleDoNotDisturb()}"
+            android:id="@+id/do_not_disturb_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="10dp"
+            android:text="@string/settings_calls_do_not_disturb_title"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:labelFor="@id/do_not_disturb_switch"
+            app:layout_constraintTop_toTopOf="@id/do_not_disturb_switch"
+            app:layout_constraintBottom_toTopOf="@id/do_not_disturb_subtitle"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/do_not_disturb_switch"/>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/settings_subtitle_style"
+            android:onClick="@{() -> viewModel.toggleDoNotDisturb()}"
+            android:id="@+id/do_not_disturb_subtitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="10dp"
+            android:text="@string/settings_calls_do_not_disturb_subtitle"
+            app:layout_constraintTop_toBottomOf="@id/do_not_disturb_title"
+            app:layout_constraintBottom_toBottomOf="@id/do_not_disturb_switch"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/do_not_disturb_switch"/>
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            style="@style/material_switch_style"
+            android:id="@+id/do_not_disturb_switch"
+            android:onClick="@{() -> viewModel.toggleDoNotDisturb()}"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="16dp"
+            android:checked="@{viewModel.doNotDisturb}"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/settings_title_style"
             android:onClick="@{() -> viewModel.toggleEchoCanceller()}"
             android:id="@+id/echo_canceller_title"
             android:layout_width="0dp"
@@ -62,7 +105,7 @@
             android:checked="@{viewModel.echoCancellerEnabled}"
             android:visibility="gone"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toBottomOf="@id/do_not_disturb_switch" />
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"
@@ -186,23 +229,52 @@
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"
-            android:id="@+id/change_ringtone"
-            android:onClick="@{() -> viewModel.changeRingtone()}"
+            android:onClick="@{() -> viewModel.toggleEnableVuMeters()}"
+            android:id="@+id/enable_vu_meters_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:padding="5dp"
             android:layout_marginStart="16dp"
             android:layout_marginEnd="10dp"
+            android:text="@string/settings_developer_enable_vu_meters_title"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:labelFor="@id/enable_vu_meters_switch"
+            app:layout_constraintTop_toTopOf="@id/enable_vu_meters_switch"
+            app:layout_constraintBottom_toBottomOf="@id/enable_vu_meters_switch"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/enable_vu_meters_switch"/>
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            style="@style/material_switch_style"
+            android:id="@+id/enable_vu_meters_switch"
+            android:onClick="@{() -> viewModel.toggleEnableVuMeters()}"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:layout_marginBottom="@dimen/screen_bottom_margin"
-            android:text="@string/settings_calls_change_ringtone_title"
+            android:layout_marginEnd="16dp"
+            android:checked="@{viewModel.enableVuMeters}"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/auto_record_switch" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/change_ringtone"
+            style="@style/settings_title_style"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/squircle_transparent_button_background"
             android:drawableEnd="@drawable/arrow_square_out"
             android:drawableTint="?attr/color_main2_600"
-            android:background="@drawable/squircle_transparent_button_background"
-            app:layout_constraintHorizontal_bias="1"
-            app:layout_constraintStart_toStartOf="parent"
+            android:onClick="@{() -> viewModel.changeRingtone()}"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="@string/settings_calls_change_ringtone_title"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/auto_record_switch"/>
+            app:layout_constraintHorizontal_bias="0.0"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/enable_vu_meters_switch" />
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"
@@ -210,9 +282,10 @@
             android:onClick="@{advancedCallSettingsClickListener}"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:padding="5dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
             android:layout_marginStart="16dp"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="16dp"
             android:layout_marginTop="20dp"
             android:layout_marginBottom="@dimen/screen_bottom_margin"
             android:text="@string/settings_advanced_calls"

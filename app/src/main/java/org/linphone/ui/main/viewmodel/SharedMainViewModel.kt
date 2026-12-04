@@ -78,6 +78,10 @@ class SharedMainViewModel
         MutableLiveData()
     }
 
+    val refreshDoNotDisturbAlertEvent: MutableLiveData<Event<Boolean>> by lazy {
+        MutableLiveData()
+    }
+
     val forceUpdateAvailableNavigationItems: MutableLiveData<Event<Boolean>> by lazy {
         MutableLiveData()
     }

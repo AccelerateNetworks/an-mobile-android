@@ -59,7 +59,7 @@ open class CancelMeetingViewModel
                 )
                 if (sendNotificationForCancelledConference) {
                     Log.i("$TAG Sending cancelled meeting ICS to participants")
-                    val params = LinphoneUtils.getChatRoomParamsToCancelMeeting()
+                    val params = LinphoneUtils.getChatRoomParamsForMeetingInvitationsAndUpdates()
                     if (params != null && !corePreferences.disableChat) {
                         conferenceScheduler.sendInvitations(params)
                     } else {
@@ -78,9 +78,9 @@ open class CancelMeetingViewModel
 
         override fun onInvitationsSent(
             conferenceScheduler: ConferenceScheduler,
-            failedInvitations: Array<out Address>?
+            failedInvitations: Array<out Address>
         ) {
-            if (failedInvitations?.isNotEmpty() == true) {
+            if (failedInvitations.isNotEmpty()) {
                 // TODO FIXME: show error to user
                 for (address in failedInvitations) {
                     Log.e(

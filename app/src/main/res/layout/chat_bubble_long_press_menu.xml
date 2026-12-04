@@ -107,14 +107,14 @@
                     android:text="@string/menu_resend_chat_message"
                     android:background="@drawable/action_background_top"
                     android:drawableEnd="@drawable/paper_plane_right"
-                    android:visibility="@{viewModel.isMessageInError &amp;&amp; viewModel.isMessageOutgoing ? View.VISIBLE : View.GONE, default=gone}" />
+                    android:visibility="@{viewModel.isMessageInError &amp;&amp; viewModel.isMessageOutgoing &amp;&amp; !viewModel.isChatRoomReadOnly ? View.VISIBLE : View.GONE, default=gone}" />
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:background="?attr/color_separator"
                     android:importantForAccessibility="no"
-                    android:visibility="@{viewModel.isMessageInError &amp;&amp; viewModel.isMessageOutgoing ? View.VISIBLE : View.GONE, default=gone}"/>
+                    android:visibility="@{viewModel.isMessageInError &amp;&amp; viewModel.isMessageOutgoing &amp;&amp; !viewModel.isChatRoomReadOnly ? View.VISIBLE : View.GONE, default=gone}"/>
 
                 <androidx.appcompat.widget.AppCompatTextView
                     style="@style/chat_bubble_popup_menu_style"

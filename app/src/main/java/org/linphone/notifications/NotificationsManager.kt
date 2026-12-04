@@ -62,7 +62,6 @@ import org.linphone.core.ChatMessageListener
 import org.linphone.core.ChatMessageListenerStub
 import org.linphone.core.ChatMessageReaction
 import org.linphone.core.ChatRoom
-import org.linphone.core.ConferenceParams
 import org.linphone.core.Core
 import org.linphone.core.CoreInCallService
 import org.linphone.core.CoreKeepAliveThirdPartyAccountsService
@@ -1210,13 +1209,7 @@ class NotificationsManager
     private fun updateConversationNotification(notifiable: Notifiable, remoteAddress: Address) {
         val localAddress = Factory.instance().createAddress(notifiable.localIdentity.orEmpty())
         localAddress ?: return
-        val params: ConferenceParams? = null
-        val chatRoom: ChatRoom? = coreContext.core.searchChatRoom(
-            params,
-            localAddress,
-            remoteAddress,
-            arrayOfNulls<Address>(0)
-        )
+        val chatRoom = LinphoneUtils.searchChatRoomByPeer(coreContext.core, localAddress, remoteAddress)
         chatRoom ?: return
 
         val me = coreContext.contactsManager.getMePerson(chatRoom.localAddress)

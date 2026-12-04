@@ -25,11 +25,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import org.linphone.LinphoneApplication.Companion.coreContext
-import org.linphone.core.Address
 import org.linphone.core.AudioDevice
-import org.linphone.core.ConferenceParams
 import org.linphone.core.tools.Log
 import org.linphone.utils.AudioUtils
+import org.linphone.utils.LinphoneUtils
 
 class NotificationBroadcastReceiver : BroadcastReceiver() {
     companion object {
@@ -132,15 +131,7 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
                 return@postOnCoreThread
             }
 
-            val params: ConferenceParams? = null
-            val room = core.searchChatRoom(
-                params,
-                localAddress,
-                remoteAddress,
-                arrayOfNulls<Address>(
-                    0
-                )
-            )
+            val room = LinphoneUtils.searchChatRoomByPeer(core, localAddress, remoteAddress)
             if (room == null) {
                 Log.e(
                     "$TAG Couldn't find conversation for remote address [$remoteSipAddress] and local address [$localIdentity]"
@@ -149,6 +140,11 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
             }
 
             if (action == NotificationsManager.INTENT_REPLY_MESSAGE_NOTIF_ACTION) {
+                if (LinphoneUtils.getSupersedingChatPeer(room) != null) {
+                    Log.w("$TAG Not replying in conversation [${room.peerAddress.asStringUriOnly()}], it has been superseded")
+                    coreContext.notificationsManager.dismissChatNotification(room)
+                    return@postOnCoreThread
+                }
                 val msg = room.createMessageFromUtf8(reply)
                 msg.userData = notificationId
                 msg.addListener(coreContext.notificationsManager.chatMessageListener)

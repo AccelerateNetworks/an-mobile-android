@@ -171,27 +171,44 @@ class LinphoneUtils {
         ): ChatRoom? {
             val chatRoom = core.searchChatRoom(params, localAddress, null, participants) ?: return null
             val peer = participants.firstOrNull() ?: return chatRoom
-            if (chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
-                chatRoom.peerAddress.secure != peer.secure
+            return withExactScheme(core, chatRoom, localAddress, peer)
+        }
+
+        /**
+         * Use instead of Core.searchChatRoom to find a conversation by its peer address, for
+         * example the one a notification was posted for. Same scheme handling as
+         * [searchOneToOneChatRoom].
+         */
+        @WorkerThread
+        fun searchChatRoomByPeer(core: Core, localAddress: Address?, peer: Address): ChatRoom? {
+            val params: ConferenceParams? = null
+            val chatRoom = core.searchChatRoom(params, localAddress, peer, arrayOfNulls<Address>(0)) ?: return null
+            return withExactScheme(core, chatRoom, localAddress, peer)
+        }
+
+        @WorkerThread
+        private fun withExactScheme(core: Core, chatRoom: ChatRoom, localAddress: Address?, peer: Address): ChatRoom? {
+            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
+                chatRoom.peerAddress.secure == peer.secure
             ) {
-                // The search returns its first match only. When conversations exist under both
-                // schemes it can return the other-scheme one, so look for the exact one directly.
-                val exact = core.chatRooms.find { room ->
-                    room.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
-                        room.hasCapability(ChatRoom.Capabilities.OneToOne.toInt()) &&
-                        room.state != ChatRoom.State.Deleted &&
-                        (localAddress == null || room.localAddress.weakEqual(localAddress)) &&
-                        room.peerAddress.weakEqual(peer) &&
-                        room.peerAddress.secure == peer.secure
-                }
-                if (exact != null) {
-                    Log.i("$TAG Found conversation [${exact.peerAddress.asStringUriOnly()}] for [${peer.asStringUriOnly()}] after skipping [${chatRoom.peerAddress.asStringUriOnly()}], its scheme differs")
-                    return exact
-                }
-                Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
-                return null
+                return chatRoom
             }
-            return chatRoom
+            // The search returns its first match only. When conversations exist under both
+            // schemes it can return the other-scheme one, so look for the exact one directly.
+            val exact = core.chatRooms.find { room ->
+                room.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
+                    room.hasCapability(ChatRoom.Capabilities.OneToOne.toInt()) &&
+                    room.state != ChatRoom.State.Deleted &&
+                    (localAddress == null || room.localAddress.weakEqual(localAddress)) &&
+                    room.peerAddress.weakEqual(peer) &&
+                    room.peerAddress.secure == peer.secure
+            }
+            if (exact != null) {
+                Log.i("$TAG Found conversation [${exact.peerAddress.asStringUriOnly()}] for [${peer.asStringUriOnly()}] after skipping [${chatRoom.peerAddress.asStringUriOnly()}], its scheme differs")
+                return exact
+            }
+            Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
+            return null
         }
 
         @AnyThread

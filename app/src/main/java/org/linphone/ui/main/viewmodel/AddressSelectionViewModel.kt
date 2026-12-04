@@ -439,6 +439,8 @@ abstract class AddressSelectionViewModel
             // Do not list conversations in which we can't send a message
             val isBasic = chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())
             if (chatRoom.isReadOnly || (!isBasic && chatRoom.participants.isEmpty())) continue
+            // Nor in a conversation that has moved to the other scheme
+            if (LinphoneUtils.getSupersedingChatPeer(chatRoom) != null) continue
 
             val isOneToOne = chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
             val conversationId = LinphoneUtils.getConversationId(chatRoom)

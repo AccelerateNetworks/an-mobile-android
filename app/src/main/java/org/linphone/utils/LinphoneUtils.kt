@@ -108,7 +108,13 @@ class LinphoneUtils {
             if (account == null || !applyInternationalPrefix(account) || !account.isPhoneNumber(input)) {
                 return core.interpretUrl(input, applyInternationalPrefix(account))
             }
-            val e164 = PhoneNumberUtils.getE164(input, account) ?: return core.interpretUrl(input, false)
+            val e164 = PhoneNumberUtils.getE164(input, account)
+                // Not valid for the account's country: dial the digits as typed, without the
+                // separators liblinphone would otherwise keep in the SIP username.
+                ?: return core.interpretUrl(
+                    android.telephony.PhoneNumberUtils.stripSeparators(input),
+                    false
+                )
             val address = account.params.identityAddress?.clone() ?: return core.interpretUrl(e164, false)
             address.setUsername(e164)
             address.setDisplayName(null)
@@ -168,6 +174,20 @@ class LinphoneUtils {
             if (chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
                 chatRoom.peerAddress.secure != peer.secure
             ) {
+                // The search returns its first match only. When conversations exist under both
+                // schemes it can return the other-scheme one, so look for the exact one directly.
+                val exact = core.chatRooms.find { room ->
+                    room.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
+                        room.hasCapability(ChatRoom.Capabilities.OneToOne.toInt()) &&
+                        room.state != ChatRoom.State.Deleted &&
+                        (localAddress == null || room.localAddress.weakEqual(localAddress)) &&
+                        room.peerAddress.weakEqual(peer) &&
+                        room.peerAddress.secure == peer.secure
+                }
+                if (exact != null) {
+                    Log.i("$TAG Found conversation [${exact.peerAddress.asStringUriOnly()}] for [${peer.asStringUriOnly()}] after skipping [${chatRoom.peerAddress.asStringUriOnly()}], its scheme differs")
+                    return exact
+                }
                 Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
                 return null
             }

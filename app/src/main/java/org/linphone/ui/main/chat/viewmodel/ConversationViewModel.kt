@@ -350,6 +350,7 @@ class ConversationViewModel
         searchBarVisible.value = false
         isUserScrollingUp.value = false
         isDisabledBecauseNotSecured.value = false
+        isSuperseded.value = false
         searchInProgress.value = false
         canSearchDown.value = false
         canSearchUp.value = false
@@ -599,12 +600,26 @@ class ConversationViewModel
         }
     }
 
+    /** True when nothing may be sent here: read only, disabled for security, or moved. */
+    @UiThread
+    fun isSendingDisabled(): Boolean {
+        return isReadOnly.value == true || isDisabledBecauseNotSecured.value == true || isSuperseded.value == true
+    }
+
     @UiThread
     fun openSupersedingConversation() {
         coreContext.postOnCoreThread { core ->
             if (!isChatRoomInitialized()) return@postOnCoreThread
             val chatPeer = supersedingChatPeer ?: return@postOnCoreThread
-            val params = chatRoom.params
+            // A stored conversation's params don't carry its account; without it the new
+            // conversation would be created under the default account.
+            val params = chatRoom.params?.clone() ?: run {
+                Log.e("$TAG Failed to clone params for conversation with [${chatPeer.asStringUriOnly()}]")
+                return@postOnCoreThread
+            }
+            params.account = chatRoom.account
+                ?: LinphoneUtils.getAccountForAddress(chatRoom.localAddress)
+                ?: LinphoneUtils.getDefaultAccount()
             val participants = arrayOf(chatPeer)
             val target = LinphoneUtils.searchOneToOneChatRoom(core, params, chatRoom.localAddress, participants)
                 ?: core.createChatRoom(params, participants)

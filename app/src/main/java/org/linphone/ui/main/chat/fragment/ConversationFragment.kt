@@ -481,7 +481,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                 Log.e("$TAG Swipe viewHolder index [$index] is out of bounds!")
             } else {
                 adapter.notifyItemChanged(index)
-                if (viewModel.isReadOnly.value == true || viewModel.isDisabledBecauseNotSecured.value == true) {
+                if (viewModel.isSendingDisabled()) {
                     Log.w("$TAG Do not handle swipe action because conversation is read only")
                     return@RecyclerViewSwipeUtilsCallback
                 }
@@ -535,7 +535,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     sharedViewModel.messageToForwardEvent.observe(viewLifecycleOwner) { event ->
                         event.consume { toForward ->
                             Log.i("$TAG Found message to forward")
-                            if (viewModel.isReadOnly.value == true || viewModel.isDisabledBecauseNotSecured.value == true) {
+                            if (viewModel.isSendingDisabled()) {
                                 Log.w(
                                     "$TAG Can't forward message in this conversation as it is read only, keeping it in memory until conversation is joined just in case"
                                 )
@@ -547,7 +547,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     }
 
                     sharedViewModel.textToShareFromIntent.observe(viewLifecycleOwner) { text ->
-                        if (text.isNotEmpty() && sharedViewModel.displayedChatRoom != null) {
+                        if (text.isNotEmpty() && sharedViewModel.displayedChatRoom != null && !viewModel.isSendingDisabled()) {
                             Log.i("$TAG Found text to share from intent")
                             sendMessageViewModel.textToSend.value = text
 
@@ -556,7 +556,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     }
 
                     sharedViewModel.filesToShareFromIntent.observe(viewLifecycleOwner) { files ->
-                        if (files.isNotEmpty() && sharedViewModel.displayedChatRoom != null) {
+                        if (files.isNotEmpty() && sharedViewModel.displayedChatRoom != null && !viewModel.isSendingDisabled()) {
                             Log.i("$TAG Found [${files.size}] files to share from intent")
                             for (path in files) {
                                 sendMessageViewModel.addAttachments(arrayListOf(path))
@@ -572,7 +572,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         viewModel.forwardMessageEvent.observe(viewLifecycleOwner) {
             it.consume { toForward ->
                 Log.i("$TAG Found pending message to forward")
-                if (viewModel.isReadOnly.value == true || viewModel.isDisabledBecauseNotSecured.value == true) {
+                if (viewModel.isSendingDisabled()) {
                     Log.w(
                         "$TAG Can't forward message in this conversation as it is still read only"
                     )

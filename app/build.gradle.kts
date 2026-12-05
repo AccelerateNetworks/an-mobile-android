@@ -73,7 +73,9 @@ try {
     println("Git branch name: $gitBranch")
 
     gitVersion =
-        if (gitCommitsCount.toInt() == 0) {
+        if (gitDescribe.isEmpty()) {
+            "no-tag+$gitCommitHash"
+        } else if (gitCommitsCount.toInt() == 0) {
             gitDescribe
         } else {
             "$gitDescribe.$gitCommitsCount+$gitCommitHash"

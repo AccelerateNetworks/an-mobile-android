@@ -104,6 +104,9 @@ class MainActivity : GenericActivity() {
 
     private var navigatedToDefaultFragment = false
 
+    // Core thread only. WelcomeActivity ends by starting the Assistant itself.
+    private var welcomeStarted = false
+
     private val destinationListener = object : NavController.OnDestinationChangedListener {
         override fun onDestinationChanged(
             controller: NavController,
@@ -410,6 +413,7 @@ class MainActivity : GenericActivity() {
             if (corePreferences.firstLaunch) {
                 Log.i("$TAG First time Linphone 6.0 has been started, showing Welcome activity")
                 corePreferences.firstLaunch = false
+                welcomeStarted = true
                 coreContext.postOnMainThread {
                     try {
                         startActivity(Intent(this, WelcomeActivity::class.java))
@@ -468,7 +472,7 @@ class MainActivity : GenericActivity() {
         super.onResume()
 
         coreContext.postOnCoreThread { core ->
-            if (core.accountList.isEmpty()) {
+            if (core.accountList.isEmpty() && !welcomeStarted) {
                 Log.w("$TAG No account found, showing Assistant activity")
                 coreContext.postOnMainThread {
                     try {

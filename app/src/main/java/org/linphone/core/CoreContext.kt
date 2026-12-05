@@ -295,7 +295,7 @@ class CoreContext
                             // liblinphone refuses a URI it can't parse (set_provisioning_uri returns -1)
                             // and leaves the failed one in misc/config-uri, which would be retried on
                             // every launch with no rollback left to recover it (#45). Disable remote
-                            // provisioning instead; existing accounts are kept untouched.
+                            // provisioning instead and remove every account, keeping its history.
                             Log.e(
                                 "$TAG Failed to restore previous provisioning URI [$previous], core kept [${core.provisioningUri}]; disabling remote provisioning"
                             )

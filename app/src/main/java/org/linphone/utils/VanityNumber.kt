@@ -38,24 +38,32 @@ object VanityNumber {
     private const val SEPARATORS = " -.()"
 
     /**
-     * Digits for [input] if it starts like a number (digit or +) and contains at least one letter;
-     * null otherwise (names, SIP usernames/addresses, plain numbers), so callers keep the input.
+     * Digits for [input] if it has the shape of a NANP vanity number: an optional +1 or 1, a
+     * three-digit area code typed as digits, then exactly seven digits or letters with at least
+     * one letter, separators allowed anywhere. Null otherwise (names, SIP usernames such as
+     * 3dprinters, plain numbers, numbers with extra letters), so callers keep the input.
      */
     fun toDigits(input: String): String? {
-        val trimmed = input.trim()
-        val first = trimmed.firstOrNull() ?: return null
-        if (!(first in '0'..'9' || first == '+')) return null
+        val stripped = input.trim().filterNot { it in SEPARATORS }
+        val (prefix, national) = when {
+            stripped.startsWith("+1") -> "+1" to stripped.substring(2)
+            stripped.length == 11 && stripped.startsWith("1") -> "1" to stripped.substring(1)
+            else -> "" to stripped
+        }
+        if (national.length != 10) return null
+        val areaCode = national.substring(0, 3)
+        val subscriber = national.substring(3)
+        if (areaCode[0] !in '2'..'9' || !areaCode.all { it in '0'..'9' }) return null
 
-        val digits = StringBuilder()
+        val digits = StringBuilder(prefix).append(areaCode)
         var hasLetter = false
-        for (char in trimmed) {
+        for (char in subscriber) {
             when {
-                char in '0'..'9' || char == '+' || char == '*' || char == '#' -> digits.append(char)
+                char in '0'..'9' -> digits.append(char)
                 char.uppercaseChar() in KEYPAD -> {
                     digits.append(KEYPAD.getValue(char.uppercaseChar()))
                     hasLetter = true
                 }
-                char in SEPARATORS -> Unit
                 else -> return null
             }
         }

@@ -283,7 +283,7 @@ class HistoryListViewModel
                 }
             } else if (address != null) {
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
-                    val requestAddress = LinphoneUtils.interpretDialInput(currentFilter) ?: address
+                    val requestAddress = LinphoneUtils.interpretUrl(currentFilter) ?: address
                     val model = ConversationContactOrSuggestionModel(requestAddress) {
                         coreContext.startAudioCall(requestAddress)
                     }

@@ -29,12 +29,26 @@ class VanityNumberTest {
         assertEquals("18003569377", VanityNumber.toDigits("1-800-FLOWERS"))
         assertEquals("18003569377", VanityNumber.toDigits("1 800 flowers"))
         assertEquals("+18003569377", VanityNumber.toDigits("+1 (800) FLOWERS"))
-        assertEquals("4252255", VanityNumber.toDigits("425CALL"))
+        assertEquals("8003569377", VanityNumber.toDigits("800flowers"))
+        assertEquals("4255552287", VanityNumber.toDigits("425-555-CATS"))
     }
 
     @Test
     fun `every keypad letter maps`() {
-        assertEquals("122233344455566677778889999", VanityNumber.toDigits("1ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+        assertEquals("8002223334", VanityNumber.toDigits("800ABCDEFG"))
+        assertEquals("8004455566", VanityNumber.toDigits("800HIJKLMN"))
+        assertEquals("8006777788", VanityNumber.toDigits("800OPQRSTU"))
+        assertEquals("8008999912", VanityNumber.toDigits("800VWXYZ12"))
+    }
+
+    @Test
+    fun `input without the NANP vanity shape is left alone`() {
+        assertNull(VanityNumber.toDigits("3dprinters"))
+        assertNull(VanityNumber.toDigits("2fast4u"))
+        assertNull(VanityNumber.toDigits("1-800-MATTRESS"))
+        assertNull(VanityNumber.toDigits("+1 (425) GO-CATS"))
+        assertNull(VanityNumber.toDigits("425CALL"))
+        assertNull(VanityNumber.toDigits("1-180-FLOWERS"))
     }
 
     @Test

@@ -100,11 +100,16 @@ class LinphoneUtils {
          * Use instead of Core.interpretUrl for typed and contact input. When liblinphone applies the
          * international prefix it keeps only the last national-length digits, so a mistyped
          * 42533383589 would become +12533383589. Here a valid number becomes E.164 and anything else
-         * is kept as typed.
+         * is kept as typed. A NANP vanity number (see [VanityNumber]) becomes its keypad digits when
+         * those form a valid number for the account's country.
          */
         @WorkerThread
         fun interpretUrl(input: String, account: Account? = getDefaultAccount()): Address? {
             val core = coreContext.core
+            val vanityDigits = VanityNumber.toDigits(input)
+            if (vanityDigits != null && account != null && PhoneNumberUtils.getE164(vanityDigits, account) != null) {
+                return interpretUrl(vanityDigits, account)
+            }
             if (account == null || !applyInternationalPrefix(account) || !account.isPhoneNumber(input)) {
                 return core.interpretUrl(input, applyInternationalPrefix(account))
             }
@@ -120,21 +125,6 @@ class LinphoneUtils {
             address.setDisplayName(null)
             address.clean()
             return address
-        }
-
-        /**
-         * Use instead of [interpretUrl] for what the user typed to place a call. A vanity number
-         * such as 1-800-FLOWERS becomes its keypad digits only when those digits are a valid number
-         * for the account's country; anything else, a SIP username such as 2fast4u included, is
-         * interpreted as typed.
-         */
-        @WorkerThread
-        fun interpretDialInput(input: String, account: Account? = getDefaultAccount()): Address? {
-            val digits = VanityNumber.toDigits(input)
-            if (digits != null && account != null && PhoneNumberUtils.getE164(digits, account) != null) {
-                return interpretUrl(digits, account)
-            }
-            return interpretUrl(input, account)
         }
 
         /**

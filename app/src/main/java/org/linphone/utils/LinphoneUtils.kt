@@ -246,7 +246,8 @@ class LinphoneUtils {
             if (peer.secure == isChatPeerSecure()) return null
             val username = peer.username ?: return null
             val account = chatRoom.account ?: getDefaultAccount() ?: return null
-            if (!username.startsWith("1") ||
+            if (!applyInternationalPrefix(account) ||
+                !username.startsWith("1") ||
                 !peer.domain.equals(account.params.domain, ignoreCase = true) ||
                 PhoneNumberUtils.getE164(username, account) != "+$username"
             ) {

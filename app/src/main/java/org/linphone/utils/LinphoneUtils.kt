@@ -137,7 +137,7 @@ class LinphoneUtils {
          * its inbound half.
          */
         @WorkerThread
-        fun getChatPeerAddress(address: Address, account: Account? = null): Address {
+        fun getChatPeerAddress(address: Address, account: Account? = null, quiet: Boolean = false): Address {
             val chatAccount = account ?: getDefaultAccount() ?: return address
             val username = address.username ?: return address
             if (!applyInternationalPrefix(chatAccount) ||
@@ -149,7 +149,9 @@ class LinphoneUtils {
 
             val e164 = PhoneNumberUtils.getE164(username, chatAccount)
             if (e164 == null) {
-                Log.i("$TAG [$username] isn't a valid number for the account's country, using it as typed for chat peer [${address.asStringUriOnly()}]")
+                if (!quiet) {
+                    Log.i("$TAG [$username] isn't a valid number for the account's country, using it as typed for chat peer [${address.asStringUriOnly()}]")
+                }
                 return address
             }
             if (!e164.startsWith("+1")) return address
@@ -157,7 +159,9 @@ class LinphoneUtils {
             val peer = address.clone()
             peer.username = e164.removePrefix("+")
             peer.secure = isChatPeerSecure()
-            Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
+            if (!quiet) {
+                Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
+            }
             return peer
         }
 
@@ -223,7 +227,8 @@ class LinphoneUtils {
 
         /**
          * Returns the chat peer that new messages for a basic 1-on-1 conversation go to, when the
-         * conversation's peer is a chat peer address under the other scheme; null otherwise.
+         * conversation's peer isn't already that chat peer (another scheme, or an older number form
+         * such as +14253338358); null otherwise.
          */
         @WorkerThread
         fun getSupersedingChatPeer(chatRoom: ChatRoom): Address? {
@@ -233,18 +238,9 @@ class LinphoneUtils {
                 return null
             }
             val peer = chatRoom.peerAddress
-            if (peer.secure == isChatPeerSecure()) return null
-            val username = peer.username ?: return null
             val account = chatRoom.account ?: getDefaultAccount() ?: return null
-            if (!applyInternationalPrefix(account) ||
-                !username.startsWith("1") ||
-                !peer.domain.equals(account.params.domain, ignoreCase = true) ||
-                PhoneNumberUtils.getE164(username, account) != "+$username"
-            ) {
-                return null
-            }
-            val chatPeer = peer.clone()
-            chatPeer.secure = isChatPeerSecure()
+            val chatPeer = getChatPeerAddress(peer, account, quiet = true)
+            if (chatPeer.username == peer.username && chatPeer.secure == peer.secure) return null
             return chatPeer
         }
 

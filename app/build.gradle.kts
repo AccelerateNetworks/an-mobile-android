@@ -101,7 +101,9 @@ val anGitBranch = System.getenv("GITHUB_REF_NAME")?.takeIf { System.getenv("GITH
     ?: git("symbolic-ref", "--short", "HEAD")
     ?: "detached"
 val anGitCommit = (System.getenv("GITHUB_SHA") ?: git("rev-parse", "HEAD") ?: "unknown").take(9)
-val anGitTag = System.getenv("GITHUB_REF_NAME")?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" }
+val anGitTag = System.getenv("GITHUB_REF_NAME")?.takeIf {
+    System.getenv("GITHUB_REF_TYPE") == "tag" && it.startsWith("an-")
+}
     ?: git("describe", "--tags", "--abbrev=0", "--dirty", "--match", "an-*")
     ?: "no-tag"
 // "0" means the build did not come from CI.

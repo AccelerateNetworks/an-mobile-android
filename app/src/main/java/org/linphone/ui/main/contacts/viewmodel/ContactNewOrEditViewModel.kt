@@ -44,6 +44,7 @@ import org.linphone.utils.DialPrefixPolicy
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PhoneNumberUtils
 import org.linphone.utils.SipAddressInput
 
 class ContactNewOrEditViewModel
@@ -478,10 +479,15 @@ class ContactNewOrEditViewModel
             }
         }
         // Digits typed before the '@' of a SIP address field are a phone number (#36)
+        val account = LinphoneUtils.getDefaultAccount()
+        val canonical = { n: String ->
+            account?.let { PhoneNumberUtils.getE164(n, it) } ?: DialPrefixPolicy.dialableDigits(n)
+        }
         for (address in sipAddresses) {
             val number = SipAddressInput.phoneNumberIn(address.value.value.orEmpty()) ?: continue
+            val canonicalNumber = canonical(number)
             val alreadyThere = toKeep.any {
-                DialPrefixPolicy.dialableDigits(it.phoneNumber.orEmpty()) == number
+                canonical(it.phoneNumber.orEmpty()) == canonicalNumber
             }
             if (!alreadyThere) {
                 Log.i("$TAG SIP address field [${address.value.value}] holds a phone number, saving [$number] as one")

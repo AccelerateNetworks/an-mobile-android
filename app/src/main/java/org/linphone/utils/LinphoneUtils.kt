@@ -238,7 +238,7 @@ class LinphoneUtils {
                 return null
             }
             val peer = chatRoom.peerAddress
-            val account = chatRoom.account ?: getDefaultAccount() ?: return null
+            val account = chatRoom.account ?: getAccountForAddress(chatRoom.localAddress) ?: getDefaultAccount() ?: return null
             val chatPeer = getChatPeerAddress(peer, account, quiet = true)
             if (chatPeer.username == peer.username && chatPeer.secure == peer.secure) return null
             return chatPeer

@@ -61,6 +61,7 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.compatibility.Compatibility
+import org.linphone.core.GlobalState
 import org.linphone.core.tools.Log
 import org.linphone.databinding.MainActivityBinding
 import org.linphone.ui.GenericActivity
@@ -474,6 +475,10 @@ class MainActivity : GenericActivity() {
         coreContext.postOnCoreThread { core ->
             if (welcomeStarted) {
                 welcomeStarted = false
+            } else if (core.accountList.isEmpty() && core.globalState != GlobalState.On) {
+                // A remote provisioning started by a config link may still add an account
+                Log.i("$TAG No account found yet, Core is [${core.globalState}], deciding on the Assistant once it is On")
+                viewModel.showAssistantIfStillNoAccountWhenCoreIsOn()
             } else if (core.accountList.isEmpty()) {
                 Log.w("$TAG No account found, showing Assistant activity")
                 coreContext.postOnMainThread {

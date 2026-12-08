@@ -563,6 +563,11 @@ class MainViewModel
         clearFilesOrTextPendingSharingEvent.value = Event(true)
     }
 
+    @WorkerThread
+    fun showAssistantIfStillNoAccountWhenCoreIsOn() {
+        lastAccountRemovedBeforeOn = true
+    }
+
     @UiThread
     fun enableAccountMonitoring(enable: Boolean) {
         if (enable != monitorAccount) {

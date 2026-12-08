@@ -815,6 +815,7 @@ class NotificationsManager
             .setShowWhen(true)
             .setNumber(missedCallCount)
             .setContentIntent(pendingIntent)
+            .setSilent(corePreferences.doNotDisturb)
 
         val notification = builder.build()
         notify(MISSED_CALL_ID, notification, MISSED_CALL_TAG)

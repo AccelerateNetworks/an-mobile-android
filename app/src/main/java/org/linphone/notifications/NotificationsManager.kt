@@ -439,7 +439,7 @@ class NotificationsManager
                         val notification = createMessageNotification(
                             notifiable,
                             pendingIntent,
-                            LinphoneUtils.getConversationId(chatRoom),
+                            chatRoom,
                             me
                         )
                         notify(notifiable.notificationId, notification, CHAT_TAG)
@@ -1123,7 +1123,7 @@ class NotificationsManager
             val notification = createMessageNotification(
                 notifiable,
                 pendingIntent,
-                LinphoneUtils.getConversationId(chatRoom),
+                chatRoom,
                 me
             )
             notify(notifiable.notificationId, notification, CHAT_TAG)
@@ -1194,7 +1194,7 @@ class NotificationsManager
             val notification = createMessageNotification(
                 notifiable,
                 pendingIntent,
-                LinphoneUtils.getConversationId(chatRoom),
+                chatRoom,
                 me
             )
             notify(notifiable.notificationId, notification, CHAT_TAG)
@@ -1217,7 +1217,7 @@ class NotificationsManager
         val notification = createMessageNotification(
             notifiable,
             pendingIntent,
-            LinphoneUtils.getConversationId(chatRoom),
+            chatRoom,
             me
         )
         Log.i(
@@ -1570,9 +1570,10 @@ class NotificationsManager
     private fun createMessageNotification(
         notifiable: Notifiable,
         pendingIntent: PendingIntent,
-        id: String,
+        chatRoom: ChatRoom,
         me: Person
     ): Notification {
+        val id = LinphoneUtils.getConversationId(chatRoom)
         val style = NotificationCompat.MessagingStyle(me)
         val allPersons = arrayListOf<Person>()
 
@@ -1634,10 +1635,13 @@ class NotificationsManager
             .setStyle(style)
             .setContentIntent(pendingIntent)
             .addAction(getMarkMessageAsReadAction(notifiable))
-            .addAction(getReplyMessageAction(notifiable))
             .setSilent(corePreferences.doNotDisturb)
             .setShortcutId(id)
             .setLocusId(LocusIdCompat(id))
+
+        if (LinphoneUtils.getSupersedingChatPeer(chatRoom) == null) {
+            notificationBuilder.addAction(getReplyMessageAction(notifiable))
+        }
 
         for (person in allPersons) {
             notificationBuilder.addPerson(person)
@@ -1772,7 +1776,7 @@ class NotificationsManager
         val notification = createMessageNotification(
             notifiable,
             pendingIntent,
-            LinphoneUtils.getConversationId(chatRoom),
+            chatRoom,
             me
         )
         notify(notifiable.notificationId, notification, CHAT_TAG)
@@ -2104,7 +2108,7 @@ class NotificationsManager
             val notification = createMessageNotification(
                 notifiable,
                 pendingIntent,
-                LinphoneUtils.getConversationId(chatRoom),
+                chatRoom,
                 me
             )
             notify(notifiable.notificationId, notification, CHAT_TAG)

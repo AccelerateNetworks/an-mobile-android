@@ -840,6 +840,14 @@ class CoreContext
                 core.logCollectionUploadServerUrl = "https://files.linphone.org/http-file-transfer-server/hft.php"
             }
 
+            // AN: check for updates against our server, as iOS does, never against stock Linphone
+            // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
+            val updateServerUrl = corePreferences.checkForUpdateServerUrl
+            if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
+                Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
+                corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
+            }
+
             corePreferences.linphoneConfigurationVersion = currentVersion
             Log.w(
                 "$TAG Core configuration updated to version [${corePreferences.linphoneConfigurationVersion}]"
@@ -1524,13 +1532,6 @@ class CoreContext
         core.config.setBool("misc", "hide_empty_chat_rooms", true)
 
         // Replace old URLs by new ones
-        // AN: check for updates against our server, as iOS does, never against stock Linphone
-        // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
-        val updateServerUrl = corePreferences.checkForUpdateServerUrl
-        if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
-            Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
-            corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
-        }
         if (core.fileTransferServer == "https://www.linphone.org:444/lft.php") {
             core.fileTransferServer = "https://files.linphone.org/http-file-transfer-server/hft.php"
         }

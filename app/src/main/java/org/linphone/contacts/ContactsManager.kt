@@ -304,6 +304,7 @@ class ContactsManager
                         list.removeFriend(friend)
                     }
                     core.removeFriendList(list)
+                    onNativeContactsLoaded()
                 }
             }
             return

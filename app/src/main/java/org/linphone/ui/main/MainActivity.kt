@@ -472,7 +472,9 @@ class MainActivity : GenericActivity() {
         super.onResume()
 
         coreContext.postOnCoreThread { core ->
-            if (core.accountList.isEmpty() && !welcomeStarted) {
+            if (welcomeStarted) {
+                welcomeStarted = false
+            } else if (core.accountList.isEmpty()) {
                 Log.w("$TAG No account found, showing Assistant activity")
                 coreContext.postOnMainThread {
                     try {

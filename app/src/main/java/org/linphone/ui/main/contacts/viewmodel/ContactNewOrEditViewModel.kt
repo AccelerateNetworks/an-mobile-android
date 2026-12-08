@@ -413,9 +413,10 @@ class ContactNewOrEditViewModel
         val core = coreContext.core
 
         val toKeep = arrayListOf<Address>()
+        val ownDomain = LinphoneUtils.getDefaultAccount()?.params?.domain
         for (address in sipAddresses) {
             val data = address.value.value.orEmpty().trim()
-            if (data.isNotEmpty() && SipAddressInput.phoneNumberIn(data) != null) {
+            if (data.isNotEmpty() && SipAddressInput.phoneNumberIn(data, ownDomain) != null) {
                 // Saved as a phone number by updatePhoneNumbers() instead (#36)
                 continue
             }
@@ -484,7 +485,7 @@ class ContactNewOrEditViewModel
             account?.let { PhoneNumberUtils.getE164(n, it) } ?: DialPrefixPolicy.dialableDigits(n)
         }
         for (address in sipAddresses) {
-            val number = SipAddressInput.phoneNumberIn(address.value.value.orEmpty()) ?: continue
+            val number = SipAddressInput.phoneNumberIn(address.value.value.orEmpty(), account?.params?.domain) ?: continue
             val canonicalNumber = canonical(number)
             val alreadyThere = toKeep.any {
                 canonical(it.phoneNumber.orEmpty()) == canonicalNumber

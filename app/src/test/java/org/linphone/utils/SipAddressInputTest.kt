@@ -24,23 +24,49 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SipAddressInputTest {
+    private val own = "pbx.example.com"
+
     @Test
     fun `digits before the at sign are a phone number`() {
-        assertEquals("4253338358", SipAddressInput.phoneNumberIn("4253338358"))
-        assertEquals("4253338358", SipAddressInput.phoneNumberIn("4253338358@pbx.example.com"))
-        assertEquals("4253338358", SipAddressInput.phoneNumberIn("sip:4253338358@pbx.example.com"))
-        assertEquals("+14253338358", SipAddressInput.phoneNumberIn("SIP:+1 (425) 333-8358@pbx.example.com"))
-        assertEquals("1001", SipAddressInput.phoneNumberIn("sips:1001@pbx.example.com"))
-        assertEquals("14253338358", SipAddressInput.phoneNumberIn("  1-425-333-8358  "))
+        assertEquals("4253338358", SipAddressInput.phoneNumberIn("4253338358", own))
+        assertEquals("4253338358", SipAddressInput.phoneNumberIn("4253338358@pbx.example.com", own))
+        assertEquals("4253338358", SipAddressInput.phoneNumberIn("sip:4253338358@pbx.example.com", own))
+        assertEquals("+14253338358", SipAddressInput.phoneNumberIn("SIP:+1 (425) 333-8358@pbx.example.com", own))
+        assertEquals("1001", SipAddressInput.phoneNumberIn("sips:1001@pbx.example.com", own))
+        assertEquals("14253338358", SipAddressInput.phoneNumberIn("  1-425-333-8358  ", own))
+    }
+
+    @Test
+    fun `own domain matches ignoring case and port`() {
+        assertEquals("1001", SipAddressInput.phoneNumberIn("1001@PBX.Example.com", own))
+        assertEquals("1001", SipAddressInput.phoneNumberIn("sip:1001@pbx.example.com:5060;transport=tls", own))
+    }
+
+    @Test
+    fun `extensions on another domain stay sip addresses`() {
+        assertNull(SipAddressInput.phoneNumberIn("sip:1001@partner-pbx.example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("1001@partner-pbx.example.com", null))
+        assertNull(SipAddressInput.phoneNumberIn("+1234567@partner-pbx.example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("142533383581@partner-pbx.example.com", own))
+        assertEquals("1001", SipAddressInput.phoneNumberIn("1001", own))
+        assertEquals("1001", SipAddressInput.phoneNumberIn("1001", null))
+    }
+
+    @Test
+    fun `phone numbers on another domain still move`() {
+        assertEquals("4253338358", SipAddressInput.phoneNumberIn("4253338358@otherprovider.com", own))
+        assertEquals("14253338358", SipAddressInput.phoneNumberIn("sip:1-425-333-8358@otherprovider.com", own))
+        assertEquals("+14253338358", SipAddressInput.phoneNumberIn("+14253338358@otherprovider.com", null))
+        assertEquals("+447911123456", SipAddressInput.phoneNumberIn("sip:+44 7911 123456@uk.example.net", own))
     }
 
     @Test
     fun `real sip usernames stay sip addresses`() {
-        assertNull(SipAddressInput.phoneNumberIn("alice@example.com"))
-        assertNull(SipAddressInput.phoneNumberIn("sip:alice@example.com"))
-        assertNull(SipAddressInput.phoneNumberIn("sip:*9664@example.com"))
-        assertNull(SipAddressInput.phoneNumberIn("sip:@example.com"))
-        assertNull(SipAddressInput.phoneNumberIn("1001a@example.com"))
-        assertNull(SipAddressInput.phoneNumberIn(""))
+        assertNull(SipAddressInput.phoneNumberIn("alice@example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("sip:alice@example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("sip:*9664@example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("sip:@example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("1001a@example.com", own))
+        assertNull(SipAddressInput.phoneNumberIn("", own))
     }
 }

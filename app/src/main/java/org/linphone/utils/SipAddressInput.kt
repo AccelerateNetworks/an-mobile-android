@@ -29,8 +29,13 @@ package org.linphone.utils
 object SipAddressInput {
     private val SCHEMES = listOf("sips:", "sip:")
 
-    /** The phone number in [input]'s user part (separators removed), or null if it isn't one. */
-    fun phoneNumberIn(input: String): String? {
+    /**
+     * The phone number in [input]'s user part (separators removed), or null if it isn't one.
+     * With a domain other than [ownDomain] (compared ignoring case), only a valid phone number
+     * qualifies: 10 digits, 11 digits starting with 1, or "+" followed by 8 to 15 digits. Any
+     * other entry on another domain is a SIP address.
+     */
+    fun phoneNumberIn(input: String, ownDomain: String?): String? {
         var value = input.trim()
         for (scheme in SCHEMES) {
             if (value.startsWith(scheme, ignoreCase = true)) {
@@ -39,6 +44,15 @@ object SipAddressInput {
             }
         }
         val userPart = value.substringBefore('@')
-        return DialPrefixPolicy.dialableDigits(userPart)
+        val number = DialPrefixPolicy.dialableDigits(userPart) ?: return null
+        if (!value.contains('@')) return number
+        val domain = value.substringAfter('@').substringBefore(';').substringBefore(':').substringBefore('>')
+        if (ownDomain != null && domain.equals(ownDomain, ignoreCase = true)) return number
+        return number.takeIf { isValidPhoneNumber(it) }
+    }
+
+    private fun isValidPhoneNumber(number: String): Boolean {
+        if (number.startsWith("+")) return number.length - 1 in 8..15
+        return number.length == 10 || (number.length == 11 && number.startsWith("1"))
     }
 }

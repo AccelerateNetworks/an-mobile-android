@@ -129,6 +129,8 @@ class MainViewModel
 
     private var monitorAccount = false
 
+    private var lastAccountRemovedBeforeOn = false
+
     private var nonDefaultAccountNotificationsCount = 0
 
     private var mwiNewMessages = false
@@ -139,6 +141,13 @@ class MainViewModel
             Log.i("$TAG Core's global state is now [${core.globalState}]")
             if (core.globalState == GlobalState.On) {
                 computeNonDefaultAccountNotificationsCount()
+                if (lastAccountRemovedBeforeOn) {
+                    lastAccountRemovedBeforeOn = false
+                    if (monitorAccount && core.accountList.isEmpty()) {
+                        Log.w("$TAG No more account configured after the Core started, going into assistant")
+                        lastAccountRemovedEvent.postValue(Event(true))
+                    }
+                }
             }
         }
 
@@ -326,7 +335,10 @@ class MainViewModel
         @WorkerThread
         override fun onAccountRemoved(core: Core, account: Account) {
             if (!monitorAccount) return
-            if (core.globalState != GlobalState.On) return // In case of late remote provisioning
+            if (core.globalState != GlobalState.On) { // In case of late remote provisioning
+                if (core.accountList.isEmpty()) lastAccountRemovedBeforeOn = true
+                return
+            }
 
             Log.w(
                 "$TAG Account [${account.params.identityAddress?.asStringUriOnly()}] has been removed!"

@@ -316,17 +316,18 @@ open class AccountLoginViewModel
     @UiThread
     fun applyProvisioningUrl() {
         if (provisioningInProgress.value == true) return
+        provisioningInProgress.value = true
         val input = provisioningUrl.value.orEmpty()
         coreContext.postOnCoreThread { core ->
             val url = ProvisioningUrl.parse(input)
             if (url == null) {
                 Log.e("$TAG [$input] isn't a valid remote provisioning URL, not applying it")
                 coreContext.showInvalidProvisioningUrlToast()
+                provisioningInProgress.postValue(false)
                 return@postOnCoreThread
             }
 
             Log.i("$TAG Applying manually entered remote provisioning URL [$url]")
-            provisioningInProgress.postValue(true)
             core.addListener(provisioningListener)
             if (!coreContext.applyRemoteProvisioning(url)) {
                 // Core wasn't restarted, so no configuring status will follow

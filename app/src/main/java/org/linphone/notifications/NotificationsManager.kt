@@ -334,7 +334,7 @@ class NotificationsManager
                         break
                     }
                 }
-                if (playSound) {
+                if (playSound && !corePreferences.doNotDisturb) {
                     playMessageReceivedSound()
                 }
                 return

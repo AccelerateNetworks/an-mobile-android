@@ -91,6 +91,7 @@ class CallsViewModel
                 Log.i(
                     "$TAG Call [${call.remoteAddress.asStringUriOnly()}] already ended [${call.state}] and isn't in calls list, ignoring it"
                 )
+                updateOtherCallsInfo()
                 return
             }
             if (found == null) {

@@ -192,7 +192,10 @@ class MainViewModel
                 if (callsStatus.value.orEmpty().isEmpty()) {
                     // In case there was more than one call and now there is only one left
                     updateCallAlert()
-                } else if (call.state != Call.State.Released) {
+                } else if (
+                    call.state != Call.State.Released &&
+                    call == (core.currentCall ?: core.calls.firstOrNull())
+                ) {
                     // When you have two calls, when the one is ended core.callsNb will become 1
                     // but the ended one will still go to Released state after that
                     callsStatus.postValue(LinphoneUtils.callStateToString(call.state))

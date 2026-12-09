@@ -472,6 +472,7 @@ class MainActivity : GenericActivity() {
     override fun onResume() {
         super.onResume()
 
+        viewModel.enableAccountMonitoring(true)
         coreContext.postOnCoreThread { core ->
             if (welcomeStarted) {
                 welcomeStarted = false
@@ -491,7 +492,6 @@ class MainActivity : GenericActivity() {
             }
         }
 
-        viewModel.enableAccountMonitoring(true)
         viewModel.updateMissingPermissionAlert()
         viewModel.updateDoNotDisturbAlert()
         viewModel.updateAccountsAndNetworkReachability()

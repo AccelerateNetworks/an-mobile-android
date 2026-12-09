@@ -87,6 +87,7 @@ class MessageReactionsModel
         differentReactions.clear()
 
         val allReactionsList = arrayListOf<MessageBottomSheetParticipantModel>()
+        val superseded = LinphoneUtils.getSupersedingChatPeer(chatMessage.chatRoom) != null
         for (reaction in chatMessage.reactions) {
             val body = reaction.body
             val count = reactionsMap.getOrDefault(body, 0)
@@ -99,7 +100,7 @@ class MessageReactionsModel
                     reaction.fromAddress,
                     reaction.body,
                     -1,
-                    isOurOwn
+                    isOurOwn && !superseded
                 ) {
                     if (isOurOwn) {
                         coreContext.postOnCoreThread {

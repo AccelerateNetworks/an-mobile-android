@@ -96,6 +96,7 @@ class CallActivity : GenericActivity() {
             callViewModel.toggleVideo()
         } else {
             Log.e("$TAG CAMERA permission has been denied")
+            goToAndroidPermissionSettingsIfPermanentlyDenied(Manifest.permission.CAMERA)
         }
     }
 
@@ -107,6 +108,7 @@ class CallActivity : GenericActivity() {
             callViewModel.toggleMuteMicrophone()
         } else {
             Log.e("$TAG RECORD_AUDIO permission has been denied")
+            goToAndroidPermissionSettingsIfPermanentlyDenied(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -220,6 +222,14 @@ class CallActivity : GenericActivity() {
             }
         }
 
+        // A call started from the in-call screen (e.g. a second call while one is ringing) may be
+        // refused by the core; MainActivity isn't visible to show that (an-mobile-ios#58)
+        coreContext.showRedToastEvent.observe(this) {
+            it.consume { pair ->
+                showRedToast(getString(pair.first), pair.second)
+            }
+        }
+
         callViewModel.goToEndedCallEvent.observe(this) {
             it.consume { message ->
                 if (message.isNotEmpty()) {
@@ -240,25 +250,20 @@ class CallActivity : GenericActivity() {
 
         callViewModel.requestRecordAudioPermission.observe(this) {
             it.consume {
-                if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)) {
-                    Log.w("$TAG Asking for RECORD_AUDIO permission")
-                    requestRecordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    Log.i("$TAG Permission request for RECORD_AUDIO will be automatically denied, go to android app settings instead")
-                    goToAndroidPermissionSettings()
-                }
+                // Always ask: shouldShowRequestPermissionRationale() is also false when the
+                // permission has never been requested (onboarding permissions step skipped).
+                // If it was permanently denied, the request fails immediately and the result
+                // callback sends the user to the app settings instead.
+                Log.w("$TAG Asking for RECORD_AUDIO permission")
+                requestRecordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
 
         callViewModel.requestCameraPermission.observe(this) {
             it.consume {
-                if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA)) {
-                    Log.w("$TAG Asking for CAMERA permission")
-                    requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                } else {
-                    Log.i("$TAG Permission request for CAMERA will be automatically denied, go to android app settings instead")
-                    goToAndroidPermissionSettings()
-                }
+                // See requestRecordAudioPermission observer above
+                Log.w("$TAG Asking for CAMERA permission")
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
         }
 
@@ -333,6 +338,12 @@ class CallActivity : GenericActivity() {
                 )
                 callViewModel.refreshMicrophoneState()
             }
+        }
+
+        if (intent.extras?.getBoolean("AnswerIncomingCall", false) == true) {
+            val caller = intent.extras?.getString("Caller")
+            Log.i("$TAG Answering incoming call from [$caller]")
+            callViewModel.answer()
         }
     }
 
@@ -413,7 +424,11 @@ class CallActivity : GenericActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
 
-        if (intent.extras?.getBoolean("ActiveCall", false) == true) {
+        if (intent.extras?.getBoolean("AnswerIncomingCall", false) == true) {
+            val caller = intent.extras?.getString("Caller")
+            Log.i("$TAG Answering incoming call from [$caller]")
+            callViewModel.answer()
+        } else if (intent.extras?.getBoolean("ActiveCall", false) == true) {
             navigateToActiveCall(
                 callViewModel.conferenceModel.isCurrentCallInConference.value == false
             )
@@ -605,5 +620,15 @@ class CallActivity : GenericActivity() {
         val modalBottomSheet = ConferenceLayoutMenuDialogFragment(callViewModel.conferenceModel)
         modalBottomSheet.show(supportFragmentManager, ConferenceLayoutMenuDialogFragment.TAG)
         bottomSheetDialog = modalBottomSheet
+    }
+
+    @UiThread
+    private fun goToAndroidPermissionSettingsIfPermanentlyDenied(permission: String) {
+        // After a denial the system shows the rationale flag unless the user chose
+        // "don't ask again" (or denied twice since Android 11): only then can't we ask anymore
+        if (!ActivityCompat.shouldShowRequestPermissionRationale(this, permission)) {
+            Log.i("$TAG Permission [$permission] is permanently denied, go to android app settings instead")
+            goToAndroidPermissionSettings()
+        }
     }
 }

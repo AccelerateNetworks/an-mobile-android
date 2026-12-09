@@ -15,6 +15,9 @@
             name="sdkVersionClickListener"
             type="View.OnClickListener" />
         <variable
+            name="cleanLogsClickListener"
+            type="View.OnClickListener" />
+        <variable
             name="viewModel"
             type="org.linphone.ui.main.help.viewmodel.HelpViewModel" />
     </data>
@@ -71,7 +74,7 @@
                     <androidx.appcompat.widget.AppCompatTextView
                         style="@style/tertiary_button_label_style"
                         android:id="@+id/clean_logs"
-                        android:onClick="@{() -> viewModel.cleanLogs()}"
+                        android:onClick="@{cleanLogsClickListener}"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/tertiary_button_background"

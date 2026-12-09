@@ -294,6 +294,21 @@ class ContactsManager
 
     @MainThread
     fun loadContacts(activity: MainActivity) {
+        if (!corePreferences.importNativeContacts) {
+            Log.i("$TAG Importing native contacts is disabled, not starting contacts loader")
+            coreContext.postOnCoreThread { core ->
+                val list = core.getFriendListByName(ContactLoader.NATIVE_ADDRESS_BOOK_FRIEND_LIST)
+                if (list != null) {
+                    Log.i("$TAG Removing previously imported native contacts")
+                    for (friend in list.friends) {
+                        list.removeFriend(friend)
+                    }
+                    core.removeFriendList(list)
+                    onNativeContactsLoaded()
+                }
+            }
+            return
+        }
         Log.i("$TAG Starting contacts loader")
         val manager = LoaderManager.getInstance(activity)
         val args = Bundle()
@@ -441,6 +456,35 @@ class ContactsManager
         return null
     }
 
+    /**
+     * Calls arrive as +14253338358, texts as 14253338358 and contacts hold whatever was typed, so
+     * an exact match misses the contact for one of them (#36). Try the other spellings, both as
+     * phone numbers and as the username of a SIP address saved on the contact.
+     */
+    @WorkerThread
+    private fun findContactByPhoneNumberVariants(address: Address, username: String): Friend? {
+        val account = LinphoneUtils.getDefaultAccount() ?: return null
+        val e164 = PhoneNumberUtils.getE164(username, account) ?: return null
+        val variants = linkedSetOf(e164, e164.removePrefix("+"))
+        if (e164.startsWith("+1")) variants.add(e164.removePrefix("+1"))
+        variants.remove(username)
+        for (variant in variants) {
+            val byNumber = coreContext.core.findFriendByPhoneNumber(variant)
+            if (byNumber != null) {
+                Log.i("$TAG Found friend [${byNumber.name}] using phone number variant [$variant] of [$username]")
+                return byNumber
+            }
+            val variantAddress = address.clone()
+            variantAddress.username = variant
+            val byAddress = coreContext.core.findFriend(variantAddress)
+            if (byAddress != null) {
+                Log.i("$TAG Found friend [${byAddress.name}] using SIP address [${variantAddress.asStringUriOnly()}]")
+                return byAddress
+            }
+        }
+        return null
+    }
+
     @WorkerThread
     fun findContactByAddress(address: Address): Friend? {
         Log.i("$TAG Looking for friend matching SIP address [${address.asStringUriOnly()}]")
@@ -477,6 +521,7 @@ class ContactsManager
         return if (!username.isNullOrEmpty() && (username.startsWith("+") || username.isDigitsOnly())) {
             Log.i("$TAG Looking for friend using phone number [$username]")
             val foundUsingPhoneNumber = coreContext.core.findFriendByPhoneNumber(username)
+                ?: findContactByPhoneNumberVariants(address, username)
             if (foundUsingPhoneNumber != null) {
                 Log.i("$TAG Found friend [${foundUsingPhoneNumber.name}] matching phone number [$username]")
             }
@@ -824,6 +869,7 @@ fun Friend.getPerson(): Person {
     personBuilder.setKey(refKey)
     personBuilder.setUri(nativeUri)
     personBuilder.setImportant(true)
+    Log.i("[Friend] Created Person with name [$personName], refKey [$refKey], URI [$nativeUri]")
     return personBuilder.build()
 }
 
@@ -842,12 +888,20 @@ fun Friend.getListOfSipAddresses(): ArrayList<Address> {
 }
 
 @WorkerThread
-fun Friend.getListOfSipAddressesAndPhoneNumbers(listener: ContactNumberOrAddressClickListener): ArrayList<ContactNumberOrAddressModel> {
+fun Friend.getListOfSipAddressesAndPhoneNumbers(
+    listener: ContactNumberOrAddressClickListener,
+    removeDefaultAccountAddress: Boolean = false
+): ArrayList<ContactNumberOrAddressModel> {
     val addressesAndNumbers = arrayListOf<ContactNumberOrAddressModel>()
+    val defaultAccountAddress = coreContext.core.defaultAccount?.params?.identityAddress
 
     // Will return an empty list if corePreferences.suppressSipAddresses == true
     for (address in getListOfSipAddresses()) {
-        if (LinphoneUtils.isSipAddressLinkedToPhoneNumberByPresence(this, address.asStringUriOnly())) {
+        if (LinphoneUtils.isSipAddressLinkedToPhoneNumberByPresence(this, address)) {
+            continue
+        }
+        if (removeDefaultAccountAddress && defaultAccountAddress != null && address.weakEqual(defaultAccountAddress)) {
+            Log.i("[Contacts Manager] Removing from addresses current default account address")
             continue
         }
 
@@ -888,11 +942,12 @@ fun Friend.getListOfSipAddressesAndPhoneNumbers(listener: ContactNumberOrAddress
         // phone numbers are disabled is secure mode unless linked to a SIP address
         val defaultAccount = LinphoneUtils.getDefaultAccount()
         val enablePhoneNumbers = hasPresenceInfo || !isEndToEndEncryptionMandatory()
-        val address = presenceAddress ?: core.interpretUrl(
-            phoneNumber,
-            LinphoneUtils.applyInternationalPrefix(defaultAccount)
-        )
+        val address = presenceAddress ?: LinphoneUtils.interpretUrl(phoneNumber, defaultAccount)
         address ?: continue
+        if (removeDefaultAccountAddress && defaultAccountAddress != null && address.weakEqual(defaultAccountAddress)) {
+            Log.i("[Contacts Manager] Removing from phone number presence extracted addresses current default account address")
+            continue
+        }
 
         val label = PhoneNumberUtils.vcardParamStringToAddressBookLabel(
             coreContext.context.resources,

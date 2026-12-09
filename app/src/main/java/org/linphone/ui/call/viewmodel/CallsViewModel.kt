@@ -85,6 +85,15 @@ class CallsViewModel
             val found = calls.value.orEmpty().find {
                 it.call == call
             }
+            // A call declined while its IncomingReceived is being dispatched (Do not disturb)
+            // reaches this listener with its End/Released already delivered, so trust call.state
+            if (found == null && LinphoneUtils.isCallEnding(call.state, true)) {
+                Log.i(
+                    "$TAG Call [${call.remoteAddress.asStringUriOnly()}] already ended [${call.state}] and isn't in calls list, ignoring it"
+                )
+                updateOtherCallsInfo()
+                return
+            }
             if (found == null) {
                 if (state != Call.State.End && state != Call.State.Released && state != Call.State.Error) {
                     Log.i(

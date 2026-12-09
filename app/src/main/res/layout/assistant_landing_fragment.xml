@@ -267,6 +267,67 @@
 
                 <androidx.appcompat.widget.AppCompatTextView
                     style="@style/secondary_button_label_style"
+                    android:id="@+id/enter_provisioning_url"
+                    android:onClick="@{() -> viewModel.toggleProvisioningUrlInput()}"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:text="@string/assistant_enter_provisioning_url"
+                    android:visibility="@{viewModel.hideScanQrCode ? View.GONE : View.VISIBLE}"
+                    app:layout_constraintWidth_max="@dimen/button_max_width"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/scan_qr_code" />
+
+                <androidx.appcompat.widget.AppCompatEditText
+                    style="@style/default_text_style"
+                    android:id="@+id/provisioning_url"
+                    android:layout_width="0dp"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:text="@={viewModel.provisioningUrl}"
+                    android:textSize="14sp"
+                    android:textColor="?attr/color_main2_600"
+                    android:background="@drawable/edit_text_background"
+                    android:inputType="textUri|textNoSuggestions"
+                    android:imeOptions="actionGo"
+                    android:importantForAutofill="no"
+                    android:enabled="@{viewModel.provisioningInProgress != true}"
+                    android:hint="@string/assistant_provisioning_url_hint"
+                    android:visibility="@{viewModel.showProvisioningUrlInput &amp;&amp; !viewModel.hideScanQrCode ? View.VISIBLE : View.GONE, default=gone}"
+                    app:layout_constraintWidth_max="@dimen/text_input_max_width"
+                    app:layout_constraintTop_toBottomOf="@id/enter_provisioning_url"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"/>
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    style="@style/primary_button_label_style"
+                    android:id="@+id/apply_provisioning_url"
+                    android:onClick="@{() -> viewModel.applyProvisioningUrl()}"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp"
+                    android:gravity="center"
+                    android:text="@{viewModel.provisioningInProgress ? @string/assistant_provisioning_url_applying : @string/assistant_provisioning_url_apply, default=@string/assistant_provisioning_url_apply}"
+                    android:enabled="@{viewModel.applyProvisioningUrlEnabled, default=false}"
+                    android:visibility="@{viewModel.showProvisioningUrlInput &amp;&amp; !viewModel.hideScanQrCode ? View.VISIBLE : View.GONE, default=gone}"
+                    app:layout_constraintWidth_max="@dimen/button_max_width"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/provisioning_url" />
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    style="@style/secondary_button_label_style"
                     android:id="@+id/third_party_sip_account"
                     android:onClick="@{thirdPartySipAccountLoginClickListener}"
                     android:layout_width="0dp"
@@ -279,7 +340,7 @@
                     app:layout_constraintWidth_max="@dimen/button_max_width"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/scan_qr_code" />
+                    app:layout_constraintTop_toBottomOf="@id/apply_provisioning_url" />
 
                 <androidx.appcompat.widget.AppCompatTextView
                     style="@style/default_text_style"

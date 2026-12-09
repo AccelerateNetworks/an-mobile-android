@@ -48,6 +48,12 @@ class CallLogModel
 
     val displayedAddress: String
 
+    /** The caller's number when the peer's username is one, shown even when SIP addresses are hidden (#50). */
+    val phoneNumber: String = address.username.orEmpty().let { username ->
+        val digits = username.removePrefix("+")
+        if (digits.isNotEmpty() && digits.all { it in '0'..'9' }) username else ""
+    }
+
     val avatarModel: ContactAvatarModel
 
     val wasConference: Boolean

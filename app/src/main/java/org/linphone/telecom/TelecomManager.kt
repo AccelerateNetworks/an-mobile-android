@@ -24,24 +24,31 @@ import androidx.annotation.WorkerThread
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallException
 import androidx.core.telecom.CallsManager
+import android.os.Build
+import androidx.annotation.UiThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.linphone.LinphoneApplication.Companion.coreContext
+import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.core.Call
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.tools.Log
 import org.linphone.utils.LinphoneUtils
 import androidx.core.net.toUri
+import androidx.core.text.isDigitsOnly
 import org.linphone.compatibility.Compatibility
 
 class TelecomManager
-    @WorkerThread
+    @UiThread
     constructor(context: Context) {
     companion object {
         private const val TAG = "[Telecom Manager]"
+
+        private val SAMSUNG_S23s =
+            arrayListOf("dm3q", "dm1q", "dm2q", "r11s", "r11q", "SC-52D", "SCG19", "SC-51D", "SCG24", "SCG20")
     }
 
     private val callsManager = CallsManager(context)
@@ -58,6 +65,10 @@ class TelecomManager
             state: Call.State?,
             message: String
         ) {
+            if (state == Call.State.IncomingReceived && corePreferences.doNotDisturb) {
+                Log.i("$TAG Do not disturb is enabled, not reporting incoming call to Telecom")
+                return
+            }
             if (state == Call.State.IncomingReceived || state == Call.State.OutgoingProgress) {
                 onCallCreated(call)
             }
@@ -92,7 +103,7 @@ class TelecomManager
         Log.i("$TAG Call to [${call.remoteAddress.asStringUriOnly()}] created in state [${call.state}]")
 
         val address = call.callLog.remoteAddress
-        val uri = address.asStringUriOnly().toUri()
+        var uri = address.asStringUriOnly().toUri()
 
         val direction = if (call.dir == Call.Dir.Outgoing) {
             CallAttributesCompat.DIRECTION_OUTGOING
@@ -107,12 +118,34 @@ class TelecomManager
             conferenceInfo?.subject ?: call.conference?.subject ?: LinphoneUtils.getDisplayName(address)
         } else {
             val friend = coreContext.contactsManager.findContactByAddress(address)
-            friend?.name ?: LinphoneUtils.getDisplayName(address)
+            if (friend != null) {
+                // Try to use phone number as tel: URI instead of using full sip: URI
+                // to improve display & contact matching on connected devices such as watches
+                val username = address.username
+                if (!username.isNullOrEmpty() && (username.startsWith("+") || username.isDigitsOnly())) {
+                    Log.i("$TAG Using [tel:$username] URI instead of [$uri] in CallAttributes")
+                    uri = "tel:$username".toUri()
+                } else {
+                    val phoneNumber = LinphoneUtils.getPhoneNumberLinkedToSipAddressByPresence(friend, address)
+                    if (!phoneNumber.isNullOrEmpty()) {
+                        val normalized = LinphoneUtils.getDefaultAccount()?.normalizePhoneNumber(phoneNumber) ?: phoneNumber
+                        Log.i("$TAG Using [tel:$normalized] (from presence) URI instead of [$uri] in CallAttributes")
+                        uri = "tel:$normalized".toUri()
+                    }
+                }
+
+                friend.name.orEmpty().ifEmpty { LinphoneUtils.getDisplayName(address) }
+            } else {
+                LinphoneUtils.getDisplayName(address)
+            }
         }
 
         // Always set type to video (if enabled in Core) as it indicates that video is supported, not that it's being used at the time
         // https://developer.android.com/reference/kotlin/androidx/core/telecom/CallAttributesCompat#CALL_TYPE_VIDEO_CALL()
         val type = if (!call.core.isVideoEnabled) {
+            CallAttributesCompat.CALL_TYPE_AUDIO_CALL
+        } else if (Build.DEVICE in SAMSUNG_S23s) {
+            Log.w("$TAG Samsung S23, S23 FE, S23+ or S23 Ultra detected [${Build.MODEL}], applying workaround to prevent no audio on earpiece issue")
             CallAttributesCompat.CALL_TYPE_AUDIO_CALL
         } else {
             CallAttributesCompat.CALL_TYPE_VIDEO_CALL

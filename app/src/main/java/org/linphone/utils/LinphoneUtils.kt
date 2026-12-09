@@ -19,15 +19,19 @@
  */
 package org.linphone.utils
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
+import android.util.Base64
 import androidx.annotation.AnyThread
 import androidx.annotation.DrawableRes
 import androidx.annotation.IntegerRes
 import androidx.annotation.WorkerThread
 import androidx.core.text.toSpannable
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
 import org.linphone.LinphoneApplication.Companion.coreContext
@@ -53,6 +57,7 @@ import org.linphone.core.Friend
 import org.linphone.core.MediaDirection
 import org.linphone.core.Reason
 import org.linphone.core.tools.Log
+import org.linphone.ui.call.CallActivity
 import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.ui.main.model.isEndToEndEncryptionMandatory
 
@@ -64,6 +69,14 @@ class LinphoneUtils {
         const val RECORDING_FILE_NAME_URI_TIMESTAMP_SEPARATOR = "_on_"
         const val RECORDING_MKV_FILE_EXTENSION = ".mkv"
         const val RECORDING_SMFF_FILE_EXTENSION = ".smff"
+
+        @AnyThread
+        fun getCallActivityIntent(context: Context): Intent {
+            return Intent(context, CallActivity::class.java).apply {
+                action = Intent.ACTION_MAIN // Needed as well
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            }
+        }
 
         @WorkerThread
         fun getDefaultAccount(): Account? {
@@ -83,6 +96,154 @@ class LinphoneUtils {
                 ?: (getDefaultAccount()?.params?.useInternationalPrefixForCallsAndChats == true)
         }
 
+        /**
+         * Use instead of Core.interpretUrl for typed and contact input. When liblinphone applies the
+         * international prefix it keeps only the last national-length digits, so a mistyped
+         * 42533383589 would become +12533383589. Here a valid number becomes E.164 and anything else
+         * is kept as typed. A NANP vanity number (see [VanityNumber]) becomes its keypad digits when
+         * those form a valid number for the account's country.
+         */
+        @WorkerThread
+        fun interpretUrl(input: String, account: Account? = getDefaultAccount()): Address? {
+            val core = coreContext.core
+            val vanityDigits = VanityNumber.toDigits(input)
+            if (vanityDigits != null && account != null && PhoneNumberUtils.getE164(vanityDigits, account) != null) {
+                return interpretUrl(vanityDigits, account)
+            }
+            if (account == null || !applyInternationalPrefix(account) || !account.isPhoneNumber(input)) {
+                return core.interpretUrl(input, applyInternationalPrefix(account))
+            }
+            val e164 = PhoneNumberUtils.getE164(input, account)
+                // Not valid for the account's country: dial the digits as typed, without the
+                // separators liblinphone would otherwise keep in the SIP username.
+                ?: return core.interpretUrl(
+                    android.telephony.PhoneNumberUtils.stripSeparators(input),
+                    false
+                )
+            val address = account.params.identityAddress?.clone() ?: return core.interpretUrl(e164, false)
+            address.setUsername(e164)
+            address.setDisplayName(null)
+            address.clean()
+            return address
+        }
+
+        /**
+         * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
+         * +1 number's E.164 form without the plus (14253338358), under the scheme in
+         * [app] chat_peer_scheme ("sip", the default, or "sips") whatever the account's identity
+         * uses; it must match the server's, as liblinphone treats sip: and sips: peers as different
+         * conversations. Other countries' numbers are returned unchanged. A 1-on-1 conversation
+         * must be both searched for and created with the address returned here, or it splits from
+         * its inbound half.
+         */
+        @WorkerThread
+        fun getChatPeerAddress(address: Address, account: Account? = null, quiet: Boolean = false): Address {
+            val chatAccount = account ?: getDefaultAccount() ?: return address
+            val username = address.username ?: return address
+            if (!applyInternationalPrefix(chatAccount) ||
+                !address.domain.equals(chatAccount.params.domain, ignoreCase = true) ||
+                !chatAccount.isPhoneNumber(username)
+            ) {
+                return address
+            }
+
+            val e164 = PhoneNumberUtils.getE164(username, chatAccount)
+            if (e164 == null) {
+                if (!quiet) {
+                    Log.i("$TAG [$username] isn't a valid number for the account's country, using it as typed for chat peer [${address.asStringUriOnly()}]")
+                }
+                return address
+            }
+            if (!e164.startsWith("+1")) return address
+
+            val peer = address.clone()
+            peer.username = e164.removePrefix("+")
+            peer.secure = isChatPeerSecure()
+            if (!quiet) {
+                Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")
+            }
+            return peer
+        }
+
+        /**
+         * Use instead of Core.searchChatRoom to find a 1-on-1 conversation with a participant from
+         * [getChatPeerAddress]. The search matches participants ignoring the scheme, but incoming
+         * messages are filed by exact scheme, so a basic conversation found under the other scheme
+         * is treated as no match.
+         */
+        @WorkerThread
+        fun searchOneToOneChatRoom(
+            core: Core,
+            params: ConferenceParams?,
+            localAddress: Address?,
+            participants: Array<Address>
+        ): ChatRoom? {
+            val chatRoom = core.searchChatRoom(params, localAddress, null, participants) ?: return null
+            val peer = participants.firstOrNull() ?: return chatRoom
+            return withExactScheme(core, chatRoom, localAddress, peer)
+        }
+
+        /**
+         * Use instead of Core.searchChatRoom to find a conversation by its peer address, for
+         * example the one a notification was posted for. Same scheme handling as
+         * [searchOneToOneChatRoom].
+         */
+        @WorkerThread
+        fun searchChatRoomByPeer(core: Core, localAddress: Address?, peer: Address): ChatRoom? {
+            val params: ConferenceParams? = null
+            val chatRoom = core.searchChatRoom(params, localAddress, peer, arrayOfNulls<Address>(0)) ?: return null
+            return withExactScheme(core, chatRoom, localAddress, peer)
+        }
+
+        @WorkerThread
+        private fun withExactScheme(core: Core, chatRoom: ChatRoom, localAddress: Address?, peer: Address): ChatRoom? {
+            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
+                chatRoom.peerAddress.secure == peer.secure
+            ) {
+                return chatRoom
+            }
+            // The search returns its first match only. When conversations exist under both
+            // schemes it can return the other-scheme one, so look for the exact one directly.
+            val exact = core.chatRooms.find { room ->
+                room.hasCapability(ChatRoom.Capabilities.Basic.toInt()) &&
+                    room.hasCapability(ChatRoom.Capabilities.OneToOne.toInt()) &&
+                    room.state != ChatRoom.State.Deleted &&
+                    (localAddress == null || room.localAddress.weakEqual(localAddress)) &&
+                    room.peerAddress.weakEqual(peer) &&
+                    room.peerAddress.secure == peer.secure
+            }
+            if (exact != null) {
+                Log.i("$TAG Found conversation [${exact.peerAddress.asStringUriOnly()}] for [${peer.asStringUriOnly()}] after skipping [${chatRoom.peerAddress.asStringUriOnly()}], its scheme differs")
+                return exact
+            }
+            Log.i("$TAG Ignoring conversation [${chatRoom.peerAddress.asStringUriOnly()}] found for [${peer.asStringUriOnly()}], its scheme differs")
+            return null
+        }
+
+        @AnyThread
+        private fun isChatPeerSecure(): Boolean {
+            return corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
+        }
+
+        /**
+         * Returns the chat peer that new messages for a basic 1-on-1 conversation go to, when the
+         * conversation's peer isn't already that chat peer (another scheme, or an older number form
+         * such as +14253338358); null otherwise.
+         */
+        @WorkerThread
+        fun getSupersedingChatPeer(chatRoom: ChatRoom): Address? {
+            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
+                !chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
+            ) {
+                return null
+            }
+            val peer = chatRoom.peerAddress
+            val account = chatRoom.account ?: getAccountForAddress(chatRoom.localAddress) ?: getDefaultAccount() ?: return null
+            val chatPeer = getChatPeerAddress(peer, account, quiet = true)
+            if (chatPeer.username == peer.username && chatPeer.secure == peer.secure) return null
+            return chatPeer
+        }
+
         @WorkerThread
         fun getAddressAsCleanStringUriOnly(address: Address): String {
             val scheme = address.scheme ?: "sip"
@@ -96,6 +257,10 @@ class LinphoneUtils {
         @WorkerThread
         fun getDisplayAddress(address: Address): String {
             val username = address.username
+            if (corePreferences.hideSipAddresses && !username.isNullOrEmpty()) {
+                // AN: never show a full SIP URI when they are hidden, only the number/extension (#25)
+                return username
+            }
             if (!corePreferences.onlyDisplaySipUriUsername || username.isNullOrEmpty()) {
                 return getAddressAsCleanStringUriOnly(address)
             }
@@ -145,7 +310,7 @@ class LinphoneUtils {
                 return address
             } else if (addressesCount == 0 && numbersCount == 1 && enablePhoneNumbers) {
                 val number = friend.phoneNumbers.first()
-                val address = friend.core.interpretUrl(number, applyInternationalPrefix())
+                val address = interpretUrl(number)
                 if (address != null) {
                     Log.i("$TAG Only 1 phone number found for contact [${friend.name}], using it")
                     return address
@@ -209,18 +374,28 @@ class LinphoneUtils {
         }
 
         @WorkerThread
-        fun isSipAddressLinkedToPhoneNumberByPresence(friend: Friend, sipAddress: String): Boolean {
+        fun getPhoneNumberLinkedToSipAddressByPresence(friend: Friend, sipAddress: Address): String? {
             for (phoneNumber in friend.phoneNumbers) {
                 val presenceModel = friend.getPresenceModelForUriOrTel(phoneNumber)
                 if (presenceModel != null) {
                     val contact = presenceModel.contact
-                    if (contact == sipAddress) {
-                        Log.i("$TAG SIP address [$sipAddress] is presence contact address for phone number [$phoneNumber]")
-                        return true
+                    if (!contact.isNullOrEmpty()) {
+                        if (
+                            sipAddress.asStringUriOnly() == contact ||
+                            Factory.instance().createAddress(contact)?.weakEqual(sipAddress) == true
+                        ) {
+                            Log.i("$TAG SIP address [$sipAddress] is presence contact address for phone number [$phoneNumber]")
+                            return phoneNumber
+                        }
                     }
                 }
             }
-            return false
+            return null
+        }
+
+        @WorkerThread
+        fun isSipAddressLinkedToPhoneNumberByPresence(friend: Friend, sipAddress: Address): Boolean {
+            return !getPhoneNumberLinkedToSipAddressByPresence(friend, sipAddress).isNullOrEmpty()
         }
 
         @AnyThread
@@ -327,7 +502,10 @@ class LinphoneUtils {
             return if (isConference || getConferenceInfoIfAny(call) != null) {
                 true
             } else if (isIncoming || call.state == Call.State.Connected) { // In connected state call.currentParams.isVideoEnabled will return false...
-                call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
+                // An offer with a video stream (e.g. a ring group whose SIP profile adds one) isn't a
+                // video call when this device can't do video at all (#30)
+                call.core.isVideoEnabled &&
+                    call.remoteParams?.isVideoEnabled == true && call.remoteParams?.videoDirection != MediaDirection.Inactive
             } else {
                 call.currentParams.isVideoEnabled && call.currentParams.videoDirection != MediaDirection.Inactive
             }
@@ -388,16 +566,56 @@ class LinphoneUtils {
         }
 
         @WorkerThread
-        fun getChatRoomParamsToCancelMeeting(): ConferenceParams? {
-            val chatRoomParams = coreContext.core.createConferenceParams(null)
+        fun getChatRoomParamsForMeetingInvitationsAndUpdates(): ConferenceParams? {
+            val core = coreContext.core
+            val chatRoomParams = core.createConferenceParams(null)
             chatRoomParams.isChatEnabled = true
             chatRoomParams.isGroupEnabled = false
             chatRoomParams.subject = "Meeting invitation" // Won't be used
             val chatParams = chatRoomParams.chatParams ?: return null
-            chatParams.ephemeralLifetime = 0 // Make sure ephemeral is disabled by default
-            chatParams.backend = ChatRoom.Backend.FlexisipChat
-            chatRoomParams.securityLevel = Conference.SecurityLevel.EndToEnd
+
+            if (isEndToEndEncryptedChatAvailable(core)) {
+                Log.i("$TAG LIME is available, sending invitation through 1-1 E2E encrypted chat rooms with each participant")
+                chatParams.backend = ChatRoom.Backend.FlexisipChat
+                chatRoomParams.securityLevel = Conference.SecurityLevel.EndToEnd
+            } else {
+                Log.w("$TAG LIME is not available, sending invitation through 1-1 clear text chat rooms with each participant")
+                chatParams.backend = ChatRoom.Backend.Basic
+                chatRoomParams.securityLevel = Conference.SecurityLevel.None
+            }
             return chatRoomParams
+        }
+
+        @WorkerThread
+        fun getChatRoomParamsForOneToOneConversationWithAddress(address: Address, conference: Conference? = null): ConferenceParams? {
+            val account = getDefaultAccount() ?: return null
+
+            val params = coreContext.core.createConferenceParams(conference)
+            params.isChatEnabled = true
+            params.isGroupEnabled = false
+            params.account = account
+            params.subject = AppUtils.getString(R.string.conversation_one_to_one_hidden_subject)
+            val chatParams = params.chatParams ?: return null
+
+            val sameDomain = address.domain == corePreferences.defaultDomain && address.domain == account.params.domain
+            if (account.params.instantMessagingEncryptionMandatory && sameDomain) {
+                chatParams.backend = ChatRoom.Backend.FlexisipChat
+                params.securityLevel = Conference.SecurityLevel.EndToEnd
+            } else if (!account.params.instantMessagingEncryptionMandatory) {
+                if (isEndToEndEncryptedChatAvailable(coreContext.core)) {
+                    chatParams.backend = ChatRoom.Backend.FlexisipChat
+                    params.securityLevel = Conference.SecurityLevel.EndToEnd
+                } else if (isGroupChatAvailable(coreContext.core)) {
+                    chatParams.backend = ChatRoom.Backend.FlexisipChat
+                    params.securityLevel = Conference.SecurityLevel.None
+                } else {
+                    chatParams.backend = ChatRoom.Backend.Basic
+                    params.securityLevel = Conference.SecurityLevel.None
+                }
+            } else {
+                return null
+            }
+            return params
         }
 
         @WorkerThread
@@ -784,6 +1002,33 @@ class LinphoneUtils {
                 }
                 else -> "${device.deviceName}(${device.type})"
             }
+        }
+
+        @AnyThread
+        fun jwtTokenToJson(token: String): JSONObject? {
+            val parts = token.split(".")
+            if (parts.size < 2) {
+                Log.e("$TAG Failed to parse JWT token, at least a '.' character was expected!")
+                return null
+            }
+
+            // base64url -> standard base64
+            var b64 = parts[1].replace("-", "+").replace("_", "/")
+            // Fix padding if needed
+            while (b64.length % 4 != 0) {
+                b64 = "$b64="
+            }
+            try {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val decoded = String(bytes, charset("UTF-8"))
+                val json = JSONObject(decoded)
+                Log.i("$TAG Successfully decoded JWT token")
+                return json
+            } catch (exception: Exception) {
+                Log.e("$TAG Failed to parse base64: $exception")
+            }
+
+            return null
         }
     }
 }

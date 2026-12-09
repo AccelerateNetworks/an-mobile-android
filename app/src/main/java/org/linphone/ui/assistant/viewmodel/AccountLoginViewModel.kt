@@ -29,14 +29,17 @@ import org.linphone.R
 import org.linphone.core.Account
 import org.linphone.core.AuthInfo
 import org.linphone.core.Core
+import org.linphone.core.ConfiguringState
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
+import org.linphone.core.GlobalState
 import org.linphone.core.Reason
 import org.linphone.core.RegistrationState
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
+import org.linphone.utils.ProvisioningUrl
 
 open class AccountLoginViewModel
     @UiThread
@@ -76,6 +79,18 @@ open class AccountLoginViewModel
     }
 
     val skipLandingToThirdPartySipAccountEvent: MutableLiveData<Event<Boolean>> by lazy {
+        MutableLiveData()
+    }
+
+    val showProvisioningUrlInput = MutableLiveData<Boolean>()
+
+    val provisioningUrl = MutableLiveData<String>()
+
+    val provisioningInProgress = MutableLiveData<Boolean>()
+
+    val applyProvisioningUrlEnabled = MediatorLiveData<Boolean>()
+
+    val remoteProvisioningSuccessfulEvent: MutableLiveData<Event<Boolean>> by lazy {
         MutableLiveData()
     }
 
@@ -127,7 +142,44 @@ open class AccountLoginViewModel
         }
     }
 
+    // Only listens while a manually entered provisioning URL is being applied (#41)
+    private val provisioningListener = object : CoreListenerStub() {
+        @WorkerThread
+        override fun onConfiguringStatus(core: Core, status: ConfiguringState?, message: String?) {
+            Log.i("$TAG Configuring state is [$status]")
+            if (status == ConfiguringState.Failed) {
+                // CoreContext displays the failure toast with the reason
+                Log.e("$TAG Failure applying remote provisioning: $message")
+                core.removeListener(this)
+                provisioningInProgress.postValue(false)
+            }
+        }
+
+        @WorkerThread
+        override fun onGlobalStateChanged(core: Core, state: GlobalState?, message: String) {
+            if (state == GlobalState.On) {
+                core.removeListener(this)
+                provisioningInProgress.postValue(false)
+                if (core.accountList.isEmpty()) {
+                    Log.w("$TAG Provisioning was successful but no account has been configured yet, staying in assistant")
+                    remoteProvisioningSuccessfulEvent.postValue(Event(false))
+                } else {
+                    Log.i("$TAG At least an account exists in Core, leaving assistant")
+                    remoteProvisioningSuccessfulEvent.postValue(Event(true))
+                }
+            }
+        }
+    }
+
     init {
+        applyProvisioningUrlEnabled.value = false
+        applyProvisioningUrlEnabled.addSource(provisioningUrl) {
+            applyProvisioningUrlEnabled.value = isApplyProvisioningUrlEnabled()
+        }
+        applyProvisioningUrlEnabled.addSource(provisioningInProgress) {
+            applyProvisioningUrlEnabled.value = isApplyProvisioningUrlEnabled()
+        }
+
         coreContext.postOnCoreThread { core ->
             // Prevent user from leaving assistant if no account was configured yet
             showBackButton.postValue(core.accountList.isNotEmpty())
@@ -216,7 +268,7 @@ open class AccountLoginViewModel
             accountParams.identityAddress = identityAddress
 
             val prefix = internationalPrefix.value.orEmpty().trim()
-            val isoCountryCode = internationalPrefixIsoCountryCode.value.orEmpty()
+            val isoCountryCode = internationalPrefixIsoCountryCode.value.orEmpty().trim()
             if (prefix.isNotEmpty()) {
                 val prefixDigits = if (prefix.startsWith("+")) {
                     prefix.substring(1)
@@ -240,6 +292,48 @@ open class AccountLoginViewModel
                 "$TAG Trying to log in account with SIP identity [${identityAddress.asStringUriOnly()}]"
             )
             core.addAccount(newlyCreatedAccount)
+        }
+    }
+
+    @UiThread
+    override fun onCleared() {
+        coreContext.postOnCoreThread { core ->
+            core.removeListener(provisioningListener)
+        }
+        super.onCleared()
+    }
+
+    @UiThread
+    fun toggleProvisioningUrlInput() {
+        showProvisioningUrlInput.value = showProvisioningUrlInput.value != true
+    }
+
+    @UiThread
+    private fun isApplyProvisioningUrlEnabled(): Boolean {
+        return provisioningInProgress.value != true && provisioningUrl.value.orEmpty().isNotBlank()
+    }
+
+    @UiThread
+    fun applyProvisioningUrl() {
+        if (provisioningInProgress.value == true) return
+        provisioningInProgress.value = true
+        val input = provisioningUrl.value.orEmpty()
+        coreContext.postOnCoreThread { core ->
+            val url = ProvisioningUrl.parse(input)
+            if (url == null) {
+                Log.e("$TAG [$input] isn't a valid remote provisioning URL, not applying it")
+                coreContext.showInvalidProvisioningUrlToast()
+                provisioningInProgress.postValue(false)
+                return@postOnCoreThread
+            }
+
+            Log.i("$TAG Applying manually entered remote provisioning URL [$url]")
+            core.addListener(provisioningListener)
+            if (!coreContext.applyRemoteProvisioning(url)) {
+                // Core wasn't restarted, so no configuring status will follow
+                core.removeListener(provisioningListener)
+                provisioningInProgress.postValue(false)
+            }
         }
     }
 

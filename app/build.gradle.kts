@@ -37,11 +37,11 @@ if (crashlyticsAvailable) {
     println("Crashlytics has been disabled because either google-services.json file wasn't found or local Linphone SDK build folder isn't configured")
 }
 
-var gitVersion = "6.2.9" // AN app version; linphone base 6.2.3
+var gitVersion = "6.2.11" // AN app version; linphone base 6.2.11
 var gitBranch = ""
 try {
     val gitDescribe = ProcessBuilder()
-        .command("git", "describe", "--abbrev=0")
+        .command("git", "describe", "--tags", "--abbrev=0", "--match", "an-*")
         .directory(project.rootDir)
         .start()
         .inputStream.bufferedReader().use(BufferedReader::readText)
@@ -73,7 +73,9 @@ try {
     println("Git branch name: $gitBranch")
 
     gitVersion =
-        if (gitCommitsCount.toInt() == 0) {
+        if (gitDescribe.isEmpty()) {
+            "no-tag+$gitCommitHash"
+        } else if (gitCommitsCount.toInt() == 0) {
             gitDescribe
         } else {
             "$gitDescribe.$gitCommitsCount+$gitCommitHash"
@@ -82,6 +84,31 @@ try {
     println("Git not found [$e], using $gitVersion")
 }
 println("Computed git version: $gitVersion")
+
+fun git(vararg args: String): String? =
+    try {
+        val process = ProcessBuilder(listOf("git") + args)
+            .directory(project.rootDir)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val output = process.inputStream.bufferedReader().use(BufferedReader::readText).trim()
+        if (process.waitFor() == 0 && output.isNotEmpty()) output else null
+    } catch (e: Exception) {
+        null
+    }
+
+val anGitBranch = System.getenv("GITHUB_REF_NAME")?.takeIf { System.getenv("GITHUB_REF_TYPE") == "branch" }
+    ?: git("symbolic-ref", "--short", "HEAD")
+    ?: "detached"
+val anGitCommit = (System.getenv("GITHUB_SHA") ?: git("rev-parse", "HEAD") ?: "unknown").take(9)
+val anGitTag = System.getenv("GITHUB_REF_NAME")?.takeIf {
+    System.getenv("GITHUB_REF_TYPE") == "tag" && it.startsWith("an-")
+}
+    ?: git("describe", "--tags", "--abbrev=0", "--dirty", "--match", "an-*")
+    ?: "no-tag"
+// "0" means the build did not come from CI.
+val anBuildNumber = System.getenv("GITHUB_RUN_NUMBER") ?: "0"
+println("AN build identity: build $anBuildNumber, $anGitTag $anGitCommit [$anGitBranch]")
 
 configurations {
     implementation { isCanBeResolved = true }
@@ -100,16 +127,23 @@ project.tasks.preBuild.dependsOn("linphoneSdkSource")
 
 android {
     namespace = "org.linphone"
-    compileSdk = 37
+    compileSdk = 37 // Android 17 (Cinnamon Bun)
 
     defaultConfig {
         applicationId = packageName
-        minSdk = 28
-        targetSdk = 37
-        versionCode = 60020010 // 6.002.0010
-        versionName = "6.2.10"
+        minSdk = 28 // Android 9 (Pie)
+        targetSdk = 37 // Android 17 (Cinnamon Bun)
+        versionCode = 60020011 // 6.002.0011 (AN scheme, above upstream 602011)
+        versionName = "6.2.11"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         manifestPlaceholders["appAuthRedirectScheme"] = packageName
+
+        resValue("string", "an_git_branch", anGitBranch)
+        resValue("string", "an_git_commit", anGitCommit)
+        resValue("string", "an_git_tag", anGitTag)
+        resValue("string", "an_build_number", anBuildNumber)
 
         ndk {
             //noinspection ChromeOsAbiSupport
@@ -228,6 +262,11 @@ android {
 }
 
 dependencies {
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.rules)
+
     implementation(libs.androidx.annotations)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraint.layout)

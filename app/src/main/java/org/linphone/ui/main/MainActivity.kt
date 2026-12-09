@@ -24,6 +24,7 @@ import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -60,6 +61,7 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.compatibility.Compatibility
+import org.linphone.core.GlobalState
 import org.linphone.core.tools.Log
 import org.linphone.databinding.MainActivityBinding
 import org.linphone.ui.GenericActivity
@@ -103,6 +105,9 @@ class MainActivity : GenericActivity() {
 
     private var navigatedToDefaultFragment = false
 
+    // Core thread only. WelcomeActivity ends by starting the Assistant itself.
+    private var welcomeStarted = false
+
     private val destinationListener = object : NavController.OnDestinationChangedListener {
         override fun onDestinationChanged(
             controller: NavController,
@@ -137,16 +142,35 @@ class MainActivity : GenericActivity() {
         }
     }
 
+    private val accessLocalNetworkPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            Log.i("$TAG ACCESS_LOCAL_NETWORK permission has been granted")
+            viewModel.updateMissingPermissionAlert()
+        } else {
+            Log.w("$TAG ACCESS_LOCAL_NETWORK permission has been denied!")
+        }
+    }
+
     @SuppressLint("InlinedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must be done before the setContentView
         installSplashScreen()
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
-                true // Force dark mode to always have white icons in status bar
-            }
-        )
+        val sw600dpLand = resources.configuration.smallestScreenWidthDp >= 600 &&
+                resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (sw600dpLand) {
+            // Do not force white icons in status bar as it will use the app's background color depending on device light/dark theme
+            Log.i("$TAG Device is in sw600dp-land configuration")
+            enableEdgeToEdge()
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
+                    true // Force dark mode to always have white icons in status bar, black over orange isn't looking great
+                }
+            )
+        }
 
         super.onCreate(savedInstanceState)
 
@@ -205,7 +229,7 @@ class MainActivity : GenericActivity() {
                     Log.w("$TAG Asking for POST_NOTIFICATIONS permission")
                     postNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    Log.i("$TAG Permission request for POST_NOTIFICATIONS will be automatically denied, go to android app settings instead")
+                    Log.e("$TAG Permission request for POST_NOTIFICATIONS will be automatically denied, go to android app settings instead")
                     goToAndroidPermissionSettings()
                 }
             }
@@ -217,9 +241,16 @@ class MainActivity : GenericActivity() {
                     Log.w("$TAG Asking for USE_FULL_SCREEN_INTENT permission")
                     fullScreenIntentPermissionLauncher.launch(Manifest.permission.USE_FULL_SCREEN_INTENT)
                 } else {
-                    Log.i("$TAG Permission request for USE_FULL_SCREEN_INTENT will be automatically denied, go to manage app full screen intent android settings instead")
+                    Log.e("$TAG Permission request for USE_FULL_SCREEN_INTENT will be automatically denied, go to manage app full screen intent android settings instead")
                     Compatibility.requestFullScreenIntentPermission(this)
                 }
+            }
+        }
+
+        viewModel.askAccessLocalNetworkPermissionEvent.observe(this) {
+            it.consume {
+                Log.w("$TAG Asking for ACCESS_LOCAL_NETWORK permission")
+                accessLocalNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             }
         }
 
@@ -251,6 +282,12 @@ class MainActivity : GenericActivity() {
             }
         }
 
+        sharedViewModel.refreshDoNotDisturbAlertEvent.observe(this) {
+            it.consume {
+                viewModel.updateDoNotDisturbAlert()
+            }
+        }
+
         sharedViewModel.filesToShareFromIntent.observe(this) { list ->
             if (list.isNotEmpty()) {
                 viewModel.addFilesPendingSharing(list)
@@ -260,7 +297,7 @@ class MainActivity : GenericActivity() {
         }
 
         sharedViewModel.textToShareFromIntent.observe(this) { text ->
-            if (!text.isEmpty()) {
+            if (text.isNotEmpty()) {
                 viewModel.addTextPendingSharing()
             } else {
                 viewModel.filesOrTextPendingSharingListCleared()
@@ -377,18 +414,10 @@ class MainActivity : GenericActivity() {
             if (corePreferences.firstLaunch) {
                 Log.i("$TAG First time Linphone 6.0 has been started, showing Welcome activity")
                 corePreferences.firstLaunch = false
+                welcomeStarted = true
                 coreContext.postOnMainThread {
                     try {
                         startActivity(Intent(this, WelcomeActivity::class.java))
-                    } catch (ise: IllegalStateException) {
-                        Log.e("$TAG Can't start activity: $ise")
-                    }
-                }
-            } else if (core.accountList.isEmpty()) {
-                Log.w("$TAG No account found, showing Assistant activity")
-                coreContext.postOnMainThread {
-                    try {
-                        startActivity(Intent(this, AssistantActivity::class.java))
                     } catch (ise: IllegalStateException) {
                         Log.e("$TAG Can't start activity: $ise")
                     }
@@ -444,7 +473,27 @@ class MainActivity : GenericActivity() {
         super.onResume()
 
         viewModel.enableAccountMonitoring(true)
+        coreContext.postOnCoreThread { core ->
+            if (welcomeStarted) {
+                welcomeStarted = false
+            } else if (core.accountList.isEmpty() && core.globalState != GlobalState.On) {
+                // A remote provisioning started by a config link may still add an account
+                Log.i("$TAG No account found yet, Core is [${core.globalState}], deciding on the Assistant once it is On")
+                viewModel.showAssistantIfStillNoAccountWhenCoreIsOn()
+            } else if (core.accountList.isEmpty()) {
+                Log.w("$TAG No account found, showing Assistant activity")
+                coreContext.postOnMainThread {
+                    try {
+                        startActivity(Intent(this, AssistantActivity::class.java))
+                    } catch (ise: IllegalStateException) {
+                        Log.e("$TAG Can't start activity: $ise")
+                    }
+                }
+            }
+        }
+
         viewModel.updateMissingPermissionAlert()
+        viewModel.updateDoNotDisturbAlert()
         viewModel.updateAccountsAndNetworkReachability()
     }
 
@@ -767,8 +816,8 @@ class MainActivity : GenericActivity() {
 
         Log.i("$TAG Found URI [$uri] as data for intent [${intent.action}]")
         val sipUriToCall = when {
-            uri.startsWith("tel:") -> uri.substring("tel:".length)
-            uri.startsWith("callto:") -> uri.substring("callto:".length)
+            uri.startsWith("tel:") -> Uri.decode(uri.substring("tel:".length))
+            uri.startsWith("callto:") -> Uri.decode(uri.substring("callto:".length))
             uri.startsWith("sip-linphone:") -> uri.replace("sip-linphone:", "sip:")
             uri.startsWith("linphone-sip:") -> uri.replace("linphone-sip:", "sip:")
             uri.startsWith("sips-linphone:") -> uri.replace("sips-linphone:", "sips:")
@@ -777,10 +826,7 @@ class MainActivity : GenericActivity() {
         }
 
         coreContext.postOnCoreThread {
-            val address = coreContext.core.interpretUrl(
-                sipUriToCall,
-                LinphoneUtils.applyInternationalPrefix()
-            )
+            val address = LinphoneUtils.interpretUrl(sipUriToCall)
             Log.i("$TAG Interpreted SIP URI is [${address?.asStringUriOnly()}]")
             if (address != null) {
                 // Skip network reachability test, this code will be called too soon

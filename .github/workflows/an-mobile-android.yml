@@ -3,8 +3,10 @@ on:
   push:
     branches:
       - main
-      - testing
       - 'release/**'
+      - 'integrate/**'
+    tags:
+      - 'an-*'
   workflow_dispatch:
 concurrency:
   group: "${{ github.ref }}"
@@ -34,6 +36,15 @@ jobs:
     - run: echo -e "storePassword=${ANDROID_KEYSTORE_PASSWORD}\nkeyPassword=${ANDROID_KEYSTORE_KEY_PASSWORD}\nkeyAlias=${ANDROID_KEYSTORE_KEY_ALIAS}\nstoreFile=keystore.jks" > keystore.properties
     - run: echo "${GOOGLE_APPLICATION_CREDENTIALS}" > google-creds.json
     - run: git config --global --add safe.directory "${{ github.workspace }}"
+    - run: |
+        for depth in 50 100 200 400; do
+          git fetch --quiet --depth "$depth" origin "$(git rev-parse HEAD)" '+refs/tags/an-*:refs/tags/an-*'
+          if tag=$(git describe --tags --abbrev=0 --match 'an-*' 2>/dev/null); then
+            echo "$tag reachable at depth $depth"
+            exit 0
+          fi
+        done
+        echo "::warning::no an-* tag within 400 commits; the build will stamp no-tag"
     - run: "./gradlew app:dependencies | grep org.linphone"
     - run: "./gradlew assembleRelease"
     - run: "./gradlew bundleRelease"
@@ -41,9 +52,7 @@ jobs:
     - run: cp app/build/outputs/bundle/release/*.aab .
     - run: |
         export GOOGLE_APPLICATION_CREDENTIALS=./google-creds.json
-        if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then python3 upload-app.py --track beta com.acceleratenetworks.mobile "$(./version.sh)"; fi
-        if [[ "${{ github.ref }}" == "refs/heads/testing" ]]; then python3 upload-app.py --track alpha com.acceleratenetworks.mobile "$(./version.sh)"; fi
-        if [[ "${{ github.ref }}" == refs/heads/release/* ]]; then python3 upload-app.py --track alpha com.acceleratenetworks.mobile "$(./version.sh)"; fi
+        if [[ "${{ github.event_name }}" == push && "${{ github.ref }}" == refs/tags/an-* ]]; then python3 upload-app.py --track beta com.acceleratenetworks.mobile "$(./version.sh)"; fi
     - uses: actions/upload-artifact@v4.1.0
       if: always()
       with:

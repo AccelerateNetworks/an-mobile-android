@@ -49,6 +49,20 @@ class VanityNumberTest {
         assertNull(VanityNumber.toDigits("+1 (425) GO-CATS"))
         assertNull(VanityNumber.toDigits("425CALL"))
         assertNull(VanityNumber.toDigits("1-180-FLOWERS"))
+        assertNull(VanityNumber.toDigits("012-FLOWERS"))
+        assertNull(VanityNumber.toDigits("+1 180 FLOWERS"))
+        assertNull(VanityNumber.toDigits("+1 425 555 CATS 1"))
+        assertNull(VanityNumber.toDigits("4A5-555-CATS"))
+    }
+
+    @Test
+    fun `a sip username in vanity shape converts, an accepted limit`() {
+        assertEquals("2067328853", VanityNumber.toDigits("206seattle"))
+    }
+
+    @Test
+    fun `dots separate too`() {
+        assertEquals("4255552287", VanityNumber.toDigits("425.555.CATS"))
     }
 
     @Test

@@ -88,9 +88,18 @@ class DialPrefixPolicyTest {
     }
 
     @Test
+    fun `no country code keeps upstream behaviour`() {
+        assertTrue(DialPrefixPolicy.shouldApplyPrefix("42533383589", true, null))
+    }
+
+    @Test
     fun `dialable digits strips separators only`() {
         assertEquals("+14254997999", DialPrefixPolicy.dialableDigits(" +1 (425) 499-7999 "))
+        assertEquals("4254997999", DialPrefixPolicy.dialableDigits("425/499/7999"))
+        assertEquals("4254997999", DialPrefixPolicy.dialableDigits("425\t499 7999"))
         assertNull(DialPrefixPolicy.dialableDigits("1-800-XFINITY"))
         assertNull(DialPrefixPolicy.dialableDigits("+"))
+        assertNull(DialPrefixPolicy.dialableDigits("++14254997999"))
+        assertNull(DialPrefixPolicy.dialableDigits("425#4997999"))
     }
 }

@@ -70,7 +70,9 @@ class TelecomManager
                 return
             }
             if (state == Call.State.IncomingReceived || state == Call.State.OutgoingProgress) {
-                onCallCreated(call)
+                if (isEnabled) {
+                    onCallCreated(call)
+                }
             }
         }
 
@@ -82,6 +84,8 @@ class TelecomManager
 
     private val hasTelecomFeature = Compatibility.hasTelecomManagerFeature(context)
 
+    private var isEnabled = true
+
     private var currentlyFollowedCalls: Int = 0
 
     init {
@@ -89,12 +93,20 @@ class TelecomManager
             "$TAG Feature is [${if (hasTelecomFeature) "available" else "not available"}]"
         )
         if (hasTelecomFeature) {
-            try {
-                callsManager.registerAppWithTelecom(CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING)
-                Log.i("$TAG App has been registered with Telecom")
-            } catch (e: Exception) {
-                Log.e("$TAG Can't init TelecomManager: $e")
+            isEnabled = corePreferences.useTelecomManager
+            if (isEnabled) {
+                try {
+                    callsManager.registerAppWithTelecom(CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING)
+                    Log.i("$TAG App has been registered")
+                } catch (e: Exception) {
+                    Log.e("$TAG Can't init TelecomManager: $e")
+                    isEnabled = false
+                }
+            } else {
+                Log.w("$TAG TelecomManager has been disabled by user")
             }
+        } else {
+            isEnabled = false
         }
     }
 
@@ -228,7 +240,7 @@ class TelecomManager
     @WorkerThread
     fun onCoreStarted(core: Core) {
         Log.i("$TAG Core has been started")
-        if (hasTelecomFeature) {
+        if (hasTelecomFeature && isEnabled) {
             core.addListener(coreListener)
         } else {
             Log.w(
@@ -241,8 +253,26 @@ class TelecomManager
     @WorkerThread
     fun onCoreStopped(core: Core) {
         Log.i("$TAG Core is being stopped")
-        if (hasTelecomFeature) {
-            core.removeListener(coreListener)
+        if (isEnabled && hasTelecomFeature) {
+            coreContext.core.removeListener(coreListener)
+        }
+    }
+
+    @WorkerThread
+    fun enable() {
+        if (!isEnabled && hasTelecomFeature) {
+            Log.i("$TAG Feature is available but wasn't enabled yet, doing it now")
+            isEnabled = true
+            coreContext.core.addListener(coreListener)
+        }
+    }
+
+    @WorkerThread
+    fun disable() {
+        if (isEnabled && hasTelecomFeature) {
+            Log.w("$TAG Feature is available but is being disabled by user")
+            isEnabled = false
+            coreContext.core.removeListener(coreListener)
         }
     }
 }

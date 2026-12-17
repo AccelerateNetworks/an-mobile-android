@@ -23,6 +23,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
 import org.linphone.utils.WireNumberCanonicalizer
 
 /**
@@ -33,19 +34,26 @@ import org.linphone.utils.WireNumberCanonicalizer
  * Safety guarantees:
  * - Gated on liblinphone's stored `db_module_version` (`events = 65567` for SDK 5.5.46).
  *   Unknown schema versions are skipped cleanly with zero writes.
- * - Takes a short-lived `VACUUM INTO` snapshot before starting the transaction (only when
- *   work exists) and deletes it once the Core opens the merged DB.
- * - Runs all updates in a single `BEGIN IMMEDIATE` transaction and verifies message count,
- *   reaction count, `PRAGMA integrity_check`, and `PRAGMA foreign_key_check` before commit.
+ * - Uses SDK capability flags (`Basic | OneToOne = 33`, never `Conference`), ISO text
+ *   `last_update_time` sorting, and only plans phone-number alias renames or multi-room merges.
+ * - Opens Android SQLite with `NO_LOCALIZED_COLLATORS`, disables compatibility WAL, and uses
+ *   framework transactions (`beginTransactionNonExclusive` / `setTransactionSuccessful` / `endTransaction`).
+ * - Takes a short-lived snapshot (`VACUUM INTO` on SQLite >= 3.27.0, or direct file copy when
+ *   not in WAL on older Android 9/10 SQLite 3.22), builds the authoritative plan INSIDE the
+ *   transaction, verifies invariants, and records exponential backoff on persistent failure.
  */
 object ConversationAliasMerger {
     const val SUPPORTED_EVENTS_SCHEMA_VERSION = 65567L
     const val BACKUP_SUFFIX = ".an-merge-backup"
+    const val FAILURE_MARKER_SUFFIX = ".an-merge-failed"
     const val SQL_ASSET_NAME = "merge_alias_chat_rooms.sql"
 
-    private const val CAP_BASIC = 1
-    private const val CAP_ONE_TO_ONE = 2
-    private const val CAP_CONFERENCE = 4
+    private const val BASE_BACKOFF_SECONDS = 300L
+    private const val MAX_BACKOFF_SECONDS = 86_400L
+
+    private val capBasic: Int = ChatRoom.Capabilities.Basic.toInt()
+    private val capOneToOne: Int = ChatRoom.Capabilities.OneToOne.toInt()
+    private val capConference: Int = ChatRoom.Capabilities.Conference.toInt()
 
     private val peerAliases = ConcurrentHashMap<String, String>()
 
@@ -61,18 +69,30 @@ object ConversationAliasMerger {
 
     interface SqlDriver : AutoCloseable {
         fun exec(sql: String)
+
         fun execArgs(sql: String, args: Array<Any?>)
+
         fun queryLong(sql: String, args: Array<String> = emptyArray()): Long?
+
         fun queryString(sql: String, args: Array<String> = emptyArray()): String?
+
         fun queryRows(sql: String, args: Array<String> = emptyArray()): List<List<String?>>
+
+        fun beginImmediateTransaction()
+
+        fun setTransactionSuccessful()
+
+        fun endTransaction()
     }
 
     class AndroidSqliteDriver(dbPath: String) : SqlDriver {
         private val db: SQLiteDatabase = SQLiteDatabase.openDatabase(
             dbPath,
             null,
-            SQLiteDatabase.OPEN_READWRITE
-        )
+            SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        ).apply {
+            disableWriteAheadLogging()
+        }
 
         override fun exec(sql: String) {
             db.execSQL(sql)
@@ -111,6 +131,18 @@ object ConversationAliasMerger {
             return out
         }
 
+        override fun beginImmediateTransaction() {
+            db.beginTransactionNonExclusive()
+        }
+
+        override fun setTransactionSuccessful() {
+            db.setTransactionSuccessful()
+        }
+
+        override fun endTransaction() {
+            db.endTransaction()
+        }
+
         override fun close() {
             db.close()
         }
@@ -122,11 +154,12 @@ object ConversationAliasMerger {
      */
     fun resolvePeerAlias(peerUri: String): String = peerAliases[peerUri] ?: peerUri
 
-    /**
-     * Canonicalizes a `sip:` or `sips:` URI's user part via `WireNumberCanonicalizer` and
-     * normalizes its scheme to `preferredScheme` (`"sips"` or `"sip"`), stripping URI params.
-     */
-    fun canonicalPeerUri(rawPeerUri: String, preferredScheme: String = "sips"): String? {
+    internal data class ParsedPeerUri(
+        val canonicalUri: String,
+        val userChanged: Boolean
+    )
+
+    internal fun parsePeerUri(rawPeerUri: String, preferredScheme: String = "sips"): ParsedPeerUri? {
         val trimmed = rawPeerUri.trim().substringBefore(';')
         val colonIdx = trimmed.indexOf(':')
         if (colonIdx <= 0) return null
@@ -139,7 +172,25 @@ object ConversationAliasMerger {
         val domain = rest.substring(atIdx + 1).lowercase()
         val canonicalUser = WireNumberCanonicalizer.canonicalWire(user)
         val normalizedScheme = if (preferredScheme.equals("sip", ignoreCase = true)) "sip" else "sips"
-        return "$normalizedScheme:$canonicalUser@$domain"
+        return ParsedPeerUri(
+            canonicalUri = "$normalizedScheme:$canonicalUser@$domain",
+            userChanged = canonicalUser != user
+        )
+    }
+
+    /**
+     * Canonicalizes a `sip:` or `sips:` URI's user part via `WireNumberCanonicalizer` and
+     * normalizes its scheme to `preferredScheme` (`"sips"` or `"sip"`), stripping URI params.
+     */
+    fun canonicalPeerUri(rawPeerUri: String, preferredScheme: String = "sips"): String? =
+        parsePeerUri(rawPeerUri, preferredScheme)?.canonicalUri
+
+    internal fun supportsVacuumInto(sqliteVersion: String?): Boolean {
+        if (sqliteVersion.isNullOrBlank()) return false
+        val parts = sqliteVersion.trim().split('.')
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: return false
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return major > 3 || (major == 3 && minor >= 27)
     }
 
     fun splitSqlStatements(sql: String): List<String> {
@@ -180,12 +231,42 @@ object ConversationAliasMerger {
         }
     }
 
+    private fun isBackoffActive(dbPath: String, nowSeconds: Long): Boolean {
+        val marker = File(dbPath + FAILURE_MARKER_SUFFIX)
+        if (!marker.exists()) return false
+        val parts = runCatching { marker.readText().trim().split(':') }.getOrNull() ?: return false
+        val count = parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: return false
+        val lastFail = parts.getOrNull(1)?.toLongOrNull() ?: return false
+        val shift = (count - 1).coerceAtMost(10)
+        val backoff = min(MAX_BACKOFF_SECONDS, BASE_BACKOFF_SECONDS shl shift)
+        return nowSeconds < lastFail + backoff
+    }
+
+    private fun recordFailure(dbPath: String, nowSeconds: Long) {
+        val marker = File(dbPath + FAILURE_MARKER_SUFFIX)
+        val prevCount = runCatching {
+            marker.takeIf { it.exists() }?.readText()?.trim()?.split(':')?.getOrNull(0)?.toIntOrNull()
+        }.getOrNull() ?: 0
+        runCatching {
+            marker.writeText("${prevCount + 1}:$nowSeconds")
+        }
+    }
+
+    private fun clearFailureMarker(dbPath: String) {
+        val marker = File(dbPath + FAILURE_MARKER_SUFFIX)
+        if (marker.exists()) {
+            marker.delete()
+        }
+    }
+
     internal data class RoomRow(
         val id: Long,
         val peerAddressId: Long,
         val peerUri: String,
         val localAddressId: Long,
-        val lastUpdateTime: Long
+        val lastUpdateTime: String,
+        val canonicalUri: String,
+        val userChanged: Boolean
     )
 
     internal data class PlanEntry(
@@ -197,17 +278,163 @@ object ConversationAliasMerger {
         val renameInPlace: Boolean
     )
 
+    private fun buildPlan(
+        db: SqlDriver,
+        preferredScheme: String
+    ): Pair<List<PlanEntry>, Map<String, String>> {
+        // Track ALL existing (local_sip_address_id, peer_uri) pairs across the entire chat_room
+        // table (including non-Basic/group rooms) so rename-in-place never hits UNIQUE(peer, local).
+        val allRoomMap = HashMap<Pair<Long, String>, Long>()
+        for (r in db.queryRows(
+            """
+            SELECT cr.id, cr.local_sip_address_id, pa.value
+            FROM chat_room cr
+            JOIN sip_address pa ON pa.id = cr.peer_sip_address_id
+            """.trimIndent()
+        )) {
+            val id = r[0]?.toLongOrNull() ?: continue
+            val localId = r[1]?.toLongOrNull() ?: continue
+            val uri = r[2] ?: continue
+            allRoomMap[localId to uri] = id
+        }
+
+        val requiredMask = capBasic or capOneToOne
+        val rows = db.queryRows(
+            """
+            SELECT cr.id, cr.peer_sip_address_id, pa.value, cr.local_sip_address_id, cr.last_update_time
+            FROM chat_room cr
+            JOIN sip_address pa ON pa.id = cr.peer_sip_address_id
+            WHERE (cr.capabilities & $requiredMask) = $requiredMask
+              AND (cr.capabilities & $capConference) = 0
+            """.trimIndent()
+        ).mapNotNull { r ->
+            val peerUri = r[2] ?: return@mapNotNull null
+            val parsed = parsePeerUri(peerUri, preferredScheme) ?: return@mapNotNull null
+            RoomRow(
+                id = r[0]!!.toLong(),
+                peerAddressId = r[1]!!.toLong(),
+                peerUri = peerUri,
+                localAddressId = r[3]!!.toLong(),
+                lastUpdateTime = r[4] ?: "",
+                canonicalUri = parsed.canonicalUri,
+                userChanged = parsed.userChanged
+            )
+        }
+
+        val grouped = LinkedHashMap<Pair<Long, String>, MutableList<RoomRow>>()
+        for (row in rows) {
+            grouped.getOrPut(row.localAddressId to row.canonicalUri) { ArrayList() }.add(row)
+        }
+
+        val plan = ArrayList<PlanEntry>()
+        val newAliases = LinkedHashMap<String, String>()
+
+        for ((key, groupRooms) in grouped) {
+            val localAddressId = key.first
+            val canonicalUri = key.second
+
+            // M9: Only touch rooms when the phone user part actually canonicalized OR >= 2 rooms share the group.
+            if (groupRooms.size == 1 && !groupRooms[0].userChanged) {
+                continue
+            }
+
+            val exactTarget = groupRooms.firstOrNull { it.peerUri == canonicalUri }
+            if (exactTarget != null) {
+                for (src in groupRooms) {
+                    if (src.id == exactTarget.id) continue
+                    plan.add(
+                        PlanEntry(
+                            sourceRoomId = src.id,
+                            targetRoomId = exactTarget.id,
+                            targetPeerUri = canonicalUri,
+                            oldPeerAddressId = src.peerAddressId,
+                            oldPeerUri = src.peerUri,
+                            renameInPlace = false
+                        )
+                    )
+                    newAliases[src.peerUri] = canonicalUri
+                }
+            } else {
+                // M8: If another room outside this Basic+OneToOne group already owns (local, canonicalUri),
+                // skip this group so rename-in-place never violates UNIQUE(peer_sip_address_id, local_sip_address_id).
+                val occupantId = allRoomMap[localAddressId to canonicalUri]
+                if (occupantId != null && groupRooms.none { it.id == occupantId }) {
+                    continue
+                }
+
+                // M2: Sort by ISO text last_update_time descending, tie-breaking by lowest id.
+                val sorted = groupRooms.sortedWith(
+                    compareByDescending<RoomRow> { it.lastUpdateTime }.thenBy { it.id }
+                )
+                val primary = sorted.first()
+                if (primary.peerUri != canonicalUri) {
+                    plan.add(
+                        PlanEntry(
+                            sourceRoomId = primary.id,
+                            targetRoomId = primary.id,
+                            targetPeerUri = canonicalUri,
+                            oldPeerAddressId = primary.peerAddressId,
+                            oldPeerUri = primary.peerUri,
+                            renameInPlace = true
+                        )
+                    )
+                    newAliases[primary.peerUri] = canonicalUri
+                }
+                for (src in sorted.drop(1)) {
+                    plan.add(
+                        PlanEntry(
+                            sourceRoomId = src.id,
+                            targetRoomId = primary.id,
+                            targetPeerUri = canonicalUri,
+                            oldPeerAddressId = src.peerAddressId,
+                            oldPeerUri = src.peerUri,
+                            renameInPlace = false
+                        )
+                    )
+                    newAliases[src.peerUri] = canonicalUri
+                }
+            }
+        }
+
+        return plan to newAliases
+    }
+
+    private fun createPreMergeBackup(db: SqlDriver, dbPath: String): String? {
+        val backupPath = dbPath + BACKUP_SUFFIX
+        val backupFile = File(backupPath)
+        if (backupFile.exists()) {
+            backupFile.delete()
+        }
+        val sqliteVersion = db.queryString("SELECT sqlite_version()")
+        if (supportsVacuumInto(sqliteVersion)) {
+            val escapedBackup = backupPath.replace("'", "''")
+            db.exec("VACUUM INTO '$escapedBackup'")
+            return backupPath
+        }
+        // M4: Android 9/10 ship SQLite 3.22 (< 3.27). Fall back to plain file copy when not in WAL.
+        val journalMode = db.queryString("PRAGMA journal_mode")?.lowercase() ?: ""
+        if (journalMode != "wal") {
+            File(dbPath).copyTo(backupFile, overwrite = true)
+            return backupPath
+        }
+        return null
+    }
+
     fun merge(
         dbPath: String,
         driverFactory: (String) -> SqlDriver,
         mergeSql: String,
         preferredScheme: String = "sips",
         supportedEventsVersions: Set<Long> = setOf(SUPPORTED_EVENTS_SCHEMA_VERSION),
-        injectFailureAfterSqlForTest: Boolean = false
+        injectFailureAfterSqlForTest: Boolean = false,
+        nowSeconds: Long = System.currentTimeMillis() / 1000L
     ): MergeResult {
         val dbFile = File(dbPath)
         if (!dbFile.exists() || dbFile.length() == 0L) {
             return MergeResult(skipped = true, skipReason = "db_missing")
+        }
+        if (isBackoffActive(dbPath, nowSeconds)) {
+            return MergeResult(skipped = true, skipReason = "backoff_active")
         }
 
         val statements = splitSqlStatements(mergeSql)
@@ -232,109 +459,34 @@ object ConversationAliasMerger {
                 )
             }
 
-            // 2. Scan Basic + OneToOne rooms only (never touch group/conference rooms).
-            val rows = db.queryRows(
-                """
-                SELECT cr.id, cr.peer_sip_address_id, pa.value, cr.local_sip_address_id, cr.last_update_time
-                FROM chat_room cr
-                JOIN sip_address pa ON pa.id = cr.peer_sip_address_id
-                WHERE (cr.capabilities & ${CAP_BASIC or CAP_ONE_TO_ONE}) = ${CAP_BASIC or CAP_ONE_TO_ONE}
-                  AND (cr.capabilities & $CAP_CONFERENCE) = 0
-                """.trimIndent()
-            ).map { r ->
-                RoomRow(
-                    id = r[0]!!.toLong(),
-                    peerAddressId = r[1]!!.toLong(),
-                    peerUri = r[2]!!,
-                    localAddressId = r[3]!!.toLong(),
-                    lastUpdateTime = r[4]?.toLongOrNull() ?: 0L
-                )
-            }
-
-            // Group strictly within the same local account by canonicalPeerUri.
-            val grouped = LinkedHashMap<Pair<Long, String>, MutableList<RoomRow>>()
-            for (row in rows) {
-                val canonical = canonicalPeerUri(row.peerUri, preferredScheme) ?: continue
-                grouped.getOrPut(row.localAddressId to canonical) { ArrayList() }.add(row)
-            }
-
-            val plan = ArrayList<PlanEntry>()
-            val newAliases = LinkedHashMap<String, String>()
-
-            for ((key, groupRooms) in grouped) {
-                val canonicalUri = key.second
-                val exactTarget = groupRooms.firstOrNull { it.peerUri == canonicalUri }
-                if (exactTarget != null) {
-                    for (src in groupRooms) {
-                        if (src.id == exactTarget.id) continue
-                        plan.add(
-                            PlanEntry(
-                                sourceRoomId = src.id,
-                                targetRoomId = exactTarget.id,
-                                targetPeerUri = canonicalUri,
-                                oldPeerAddressId = src.peerAddressId,
-                                oldPeerUri = src.peerUri,
-                                renameInPlace = false
-                            )
-                        )
-                        newAliases[src.peerUri] = canonicalUri
-                    }
-                } else {
-                    // No canonical room yet: rename the most recently updated alias room in-place,
-                    // and merge any remaining aliases into it.
-                    val sorted = groupRooms.sortedWith(
-                        compareByDescending<RoomRow> { it.lastUpdateTime }.thenBy { it.id }
-                    )
-                    val primary = sorted.first()
-                    if (primary.peerUri != canonicalUri) {
-                        plan.add(
-                            PlanEntry(
-                                sourceRoomId = primary.id,
-                                targetRoomId = primary.id,
-                                targetPeerUri = canonicalUri,
-                                oldPeerAddressId = primary.peerAddressId,
-                                oldPeerUri = primary.peerUri,
-                                renameInPlace = true
-                            )
-                        )
-                        newAliases[primary.peerUri] = canonicalUri
-                    }
-                    for (src in sorted.drop(1)) {
-                        plan.add(
-                            PlanEntry(
-                                sourceRoomId = src.id,
-                                targetRoomId = primary.id,
-                                targetPeerUri = canonicalUri,
-                                oldPeerAddressId = src.peerAddressId,
-                                oldPeerUri = src.peerUri,
-                                renameInPlace = false
-                            )
-                        )
-                        newAliases[src.peerUri] = canonicalUri
-                    }
-                }
-            }
-
-            if (plan.isEmpty()) {
+            // 2. Fast read-only pre-check before creating any backup file.
+            val (prePlan, _) = buildPlan(db, preferredScheme)
+            if (prePlan.isEmpty()) {
+                clearFailureMarker(dbPath)
                 return MergeResult(skipped = false)
             }
 
-            // 3. Take a short-lived pre-merge snapshot via VACUUM INTO before opening the transaction.
-            val backupPath = dbPath + BACKUP_SUFFIX
-            val backupFile = File(backupPath)
-            if (backupFile.exists()) {
-                backupFile.delete()
+            // 3. Create short-lived pre-merge snapshot OUTSIDE the transaction (VACUUM INTO cannot run inside a tx).
+            val backupPath = try {
+                createPreMergeBackup(db, dbPath)
+            } catch (t: Throwable) {
+                recordFailure(dbPath, nowSeconds)
+                throw t
             }
-            val escapedBackup = backupPath.replace("'", "''")
-            db.exec("VACUUM INTO '$escapedBackup'")
 
-            val beforeMessages = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_event") ?: 0L
-            val beforeReactions = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_reaction_event") ?: 0L
-
-            var inTx = false
+            // 4. Begin transaction BEFORE scanning authoritative plan & counts (M7).
+            db.beginImmediateTransaction()
             try {
-                db.exec("BEGIN IMMEDIATE")
-                inTx = true
+                val (plan, newAliases) = buildPlan(db, preferredScheme)
+                if (plan.isEmpty()) {
+                    db.setTransactionSuccessful()
+                    if (backupPath != null) cleanupBackup(dbPath)
+                    clearFailureMarker(dbPath)
+                    return MergeResult(skipped = false)
+                }
+
+                val beforeMessages = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_event") ?: 0L
+                val beforeReactions = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_reaction_event") ?: 0L
 
                 // Ensure every target canonical peer URI exists in sip_address.
                 val targetIds = HashMap<String, Long>()
@@ -401,9 +553,8 @@ object ConversationAliasMerger {
                     throw IllegalStateException("PRAGMA foreign_key_check failed: ${fkIssues.size} violation(s)")
                 }
 
-                db.exec("COMMIT")
-                inTx = false
-
+                db.setTransactionSuccessful()
+                clearFailureMarker(dbPath)
                 peerAliases.putAll(newAliases)
                 return MergeResult(
                     skipped = false,
@@ -414,10 +565,10 @@ object ConversationAliasMerger {
                     aliasMap = newAliases
                 )
             } catch (t: Throwable) {
-                if (inTx) {
-                    runCatching { db.exec("ROLLBACK") }
-                }
+                recordFailure(dbPath, nowSeconds)
                 throw t
+            } finally {
+                db.endTransaction()
             }
         }
     }

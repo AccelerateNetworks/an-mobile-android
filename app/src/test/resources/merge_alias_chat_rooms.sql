@@ -191,12 +191,15 @@ WHERE id IN (SELECT DISTINCT target_room_id FROM _an_merge_plan WHERE rename_in_
 DELETE FROM chat_room
 WHERE id IN (SELECT source_room_id FROM _an_merge_plan WHERE rename_in_place = 0);
 
--- Step B6: Recompute last_message_id on every merged/renamed target room.
+-- Step B6: Recompute last_message_id on every merged/renamed target room by latest message time (tie-break highest event_id).
 UPDATE chat_room
 SET last_message_id = COALESCE((
-    SELECT MAX(ce.event_id)
+    SELECT ce.event_id
     FROM conference_event ce
+    JOIN event e ON e.id = ce.event_id
     JOIN conference_chat_message_event m ON m.event_id = ce.event_id
     WHERE ce.chat_room_id = chat_room.id
+    ORDER BY COALESCE(m.time, e.creation_time) DESC, ce.event_id DESC
+    LIMIT 1
 ), 0)
 WHERE id IN (SELECT DISTINCT target_room_id FROM _an_merge_plan);

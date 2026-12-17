@@ -774,7 +774,7 @@ class CoreContext
                 "uri",
                 "${context.filesDir.absolutePath}/linphone.db"
             ).orEmpty()
-            val scheme = core.config.getString("app", "chat_peer_scheme", "sips").orEmpty().ifEmpty { "sips" }
+            val scheme = core.config.getString("app", "chat_peer_scheme", "sip").orEmpty().ifEmpty { "sip" }
             val result = ConversationAliasMerger.runForAndroid(context, dbPath, scheme)
             if (result.mergedRooms > 0 || result.renamedRooms > 0) {
                 Log.i(

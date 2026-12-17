@@ -111,8 +111,7 @@ class MessageModel
             !chatMessage.chatRoom.hasCapability(ChatRoom.Capabilities.Encrypted.toInt()) && LinphoneUtils.getAccountForAddress(
                 chatMessage.chatRoom.localAddress
             )?.params?.instantMessagingEncryptionMandatory == true
-            ) ||
-        LinphoneUtils.getSupersedingChatPeer(chatMessage.chatRoom) != null
+            )
 
     val isReply = MutableLiveData<Boolean>()
 

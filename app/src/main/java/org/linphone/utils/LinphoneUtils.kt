@@ -225,25 +225,6 @@ class LinphoneUtils {
             return corePreferences.config.getString("app", "chat_peer_scheme", "sip") == "sips"
         }
 
-        /**
-         * Returns the chat peer that new messages for a basic 1-on-1 conversation go to, when the
-         * conversation's peer isn't already that chat peer (another scheme, or an older number form
-         * such as +14253338358); null otherwise.
-         */
-        @WorkerThread
-        fun getSupersedingChatPeer(chatRoom: ChatRoom): Address? {
-            if (!chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) ||
-                !chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
-            ) {
-                return null
-            }
-            val peer = chatRoom.peerAddress
-            val account = chatRoom.account ?: getAccountForAddress(chatRoom.localAddress) ?: getDefaultAccount() ?: return null
-            val chatPeer = getChatPeerAddress(peer, account, quiet = true)
-            if (chatPeer.username == peer.username && chatPeer.secure == peer.secure) return null
-            return chatPeer
-        }
-
         @WorkerThread
         fun getAddressAsCleanStringUriOnly(address: Address): String {
             val scheme = address.scheme ?: "sip"

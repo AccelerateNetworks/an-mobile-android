@@ -84,10 +84,6 @@ class ConversationViewModel
 
     val isDisabledBecauseNotSecured = MutableLiveData<Boolean>()
 
-    val isSuperseded = MutableLiveData<Boolean>()
-
-    private var supersedingChatPeer: Address? = null
-
     val ephemeralLifetime = MutableLiveData<Long>()
 
     val ephemeralLifeTimeLabel = MutableLiveData<String>()
@@ -149,10 +145,6 @@ class ConversationViewModel
     }
 
     val voiceRecordPlaybackEndedEvent: MutableLiveData<Event<String>> by lazy {
-        MutableLiveData()
-    }
-
-    val supersedingConversationEvent: MutableLiveData<Event<String>> by lazy {
         MutableLiveData()
     }
 
@@ -352,7 +344,6 @@ class ConversationViewModel
         searchBarVisible.value = false
         isUserScrollingUp.value = false
         isDisabledBecauseNotSecured.value = false
-        isSuperseded.value = false
         searchInProgress.value = false
         canSearchDown.value = false
         canSearchUp.value = false
@@ -602,35 +593,10 @@ class ConversationViewModel
         }
     }
 
-    /** True when nothing may be sent here: read only, disabled for security, or moved. */
+    /** True when nothing may be sent here: read only or disabled for security. */
     @UiThread
     fun isSendingDisabled(): Boolean {
-        return isReadOnly.value == true || isDisabledBecauseNotSecured.value == true || isSuperseded.value == true
-    }
-
-    @UiThread
-    fun openSupersedingConversation() {
-        coreContext.postOnCoreThread { core ->
-            if (!isChatRoomInitialized()) return@postOnCoreThread
-            val chatPeer = supersedingChatPeer ?: return@postOnCoreThread
-            // A stored conversation's params don't carry its account; without it the new
-            // conversation would be created under the default account.
-            val params = chatRoom.params?.clone() ?: run {
-                Log.e("$TAG Failed to clone params for conversation with [${chatPeer.asStringUriOnly()}]")
-                return@postOnCoreThread
-            }
-            params.account = chatRoom.account
-                ?: LinphoneUtils.getAccountForAddress(chatRoom.localAddress)
-                ?: LinphoneUtils.getDefaultAccount()
-            val participants = arrayOf(chatPeer)
-            val target = LinphoneUtils.searchOneToOneChatRoom(core, params, chatRoom.localAddress, participants)
-                ?: core.createChatRoom(params, participants)
-            if (target == null) {
-                Log.e("$TAG Failed to open conversation with [${chatPeer.asStringUriOnly()}]")
-                return@postOnCoreThread
-            }
-            supersedingConversationEvent.postValue(Event(LinphoneUtils.getConversationId(target)))
-        }
+        return isReadOnly.value == true || isDisabledBecauseNotSecured.value == true
     }
 
     @UiThread
@@ -701,9 +667,6 @@ class ConversationViewModel
         }
 
         checkIfConversationShouldBeDisabledForSecurityReasons()
-
-        supersedingChatPeer = LinphoneUtils.getSupersedingChatPeer(chatRoom)
-        isSuperseded.postValue(supersedingChatPeer != null)
 
         subject.postValue(chatRoom.subjectUtf8)
 

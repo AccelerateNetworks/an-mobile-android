@@ -131,7 +131,12 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
                 return@postOnCoreThread
             }
 
-            val room = LinphoneUtils.searchChatRoomByPeer(core, localAddress, remoteAddress)
+            val resolvedRemoteAddress = org.linphone.core.ConversationAliasMerger
+                .resolvePeerAlias(remoteSipAddress)
+                .let { resolved ->
+                    if (resolved != remoteSipAddress) core.interpretUrl(resolved, false) ?: remoteAddress else remoteAddress
+                }
+            val room = LinphoneUtils.searchChatRoomByPeer(core, localAddress, resolvedRemoteAddress)
             if (room == null) {
                 Log.e(
                     "$TAG Couldn't find conversation for remote address [$remoteSipAddress] and local address [$localIdentity]"
@@ -140,11 +145,6 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
             }
 
             if (action == NotificationsManager.INTENT_REPLY_MESSAGE_NOTIF_ACTION) {
-                if (LinphoneUtils.getSupersedingChatPeer(room) != null) {
-                    Log.w("$TAG Not replying in conversation [${room.peerAddress.asStringUriOnly()}], it has been superseded")
-                    coreContext.notificationsManager.dismissChatNotification(room)
-                    return@postOnCoreThread
-                }
                 val msg = room.createMessageFromUtf8(reply)
                 msg.userData = notificationId
                 msg.addListener(coreContext.notificationsManager.chatMessageListener)

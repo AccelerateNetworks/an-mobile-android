@@ -53,4 +53,22 @@ class SipAddressInputTest {
         assertNull(SipAddressInput.phoneNumberIn("1001a@example.com", own))
         assertNull(SipAddressInput.phoneNumberIn("", own))
     }
+
+    @Test
+    fun `matches shared sip_field_4_1 vectors from numbers json`() {
+        val raw = checkNotNull(javaClass.classLoader?.getResourceAsStream("numbers.json")) {
+            "Missing shared numbers.json test vectors"
+        }.bufferedReader().use { it.readText() }
+
+        val section = raw.substringAfter("\"sip_field_4_1\"")
+        val caseRegex = Regex("""\{\s*"input":\s*"([^"]+)",\s*"expected_phone":\s*(null|"([^"]+)")\s*\}""")
+        val cases = caseRegex.findAll(section).toList()
+        assertEquals("Expected 6 shared sip_field_4_1 vectors", 6, cases.size)
+
+        for (match in cases) {
+            val input = match.groupValues[1]
+            val expected = if (match.groupValues[2] == "null") null else match.groupValues[3]
+            assertEquals("Failed for shared vector: $input", expected, SipAddressInput.phoneNumberIn(input, own))
+        }
+    }
 }

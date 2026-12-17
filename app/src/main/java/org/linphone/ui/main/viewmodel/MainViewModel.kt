@@ -56,12 +56,12 @@ class MainViewModel
         private const val TAG = "[Main ViewModel]"
 
         const val NONE = 0
-        const val DO_NOT_DISTURB_ENABLED = 3
         const val MWI_MESSAGES_WAITING = 4
         const val NON_DEFAULT_ACCOUNT_NOTIFICATIONS = 5
         const val NON_DEFAULT_ACCOUNT_NOT_CONNECTED = 10
         const val FULL_SCREEN_INTENTS_PERMISSION_NOT_GRANTED = 14
         const val SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED = 15
+        const val DO_NOT_DISTURB_ENABLED = 17
         const val DEFAULT_ACCOUNT_DISABLED = 18
         const val NETWORK_NOT_REACHABLE = 19
     }
@@ -475,7 +475,7 @@ class MainViewModel
         }
     }
 
-    /** Turns Do Not Disturb off directly from the main-screen banner (Dec 10 decision 3.6). */
+    /** Turns Do Not Disturb off directly from the main-screen banner (Dec 10 decision 3.4). */
     @UiThread
     fun disableDoNotDisturb() {
         isDoNotDisturbAlert.value = false

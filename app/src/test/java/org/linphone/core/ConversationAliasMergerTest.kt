@@ -249,9 +249,14 @@ class ConversationAliasMergerTest {
             assertEquals("sip:5035550199@pbx.example.com", db.queryString("SELECT sa.value FROM chat_room cr JOIN sip_address sa ON sa.id=cr.peer_sip_address_id WHERE cr.id=9"))
         }
 
-        // Cleanup backup
+        // Cleanup backup & verify alias persistence across cold process restart
         ConversationAliasMerger.cleanupBackup(dbFile.absolutePath)
-        assertFalse(File(result.backupPath!!).exists())
+        assertFalse(File(result.backupPath).exists())
+        assertTrue(File(dbFile.absolutePath + ConversationAliasMerger.ALIAS_MAP_SUFFIX).exists())
+        ConversationAliasMerger.clearInMemoryAliasesForTest()
+        assertEquals("sip:2068588757@pbx.example.com", ConversationAliasMerger.resolvePeerAlias("sip:2068588757@pbx.example.com"))
+        ConversationAliasMerger.loadPersistedAliases(dbFile.absolutePath)
+        assertEquals("sips:12068588757@pbx.example.com", ConversationAliasMerger.resolvePeerAlias("sip:2068588757@pbx.example.com"))
 
         // Second run is a pure no-op (no writes, no backup created)
         val second = ConversationAliasMerger.merge(

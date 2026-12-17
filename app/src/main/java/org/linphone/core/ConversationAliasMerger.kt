@@ -46,6 +46,7 @@ object ConversationAliasMerger {
     const val SUPPORTED_EVENTS_SCHEMA_VERSION = 65567L
     const val BACKUP_SUFFIX = ".an-merge-backup"
     const val FAILURE_MARKER_SUFFIX = ".an-merge-failed"
+    const val ALIAS_MAP_SUFFIX = ".an-merge-aliases.json"
     const val SQL_ASSET_NAME = "merge_alias_chat_rooms.sql"
 
     private const val BASE_BACKOFF_SECONDS = 300L
@@ -153,6 +154,54 @@ object ConversationAliasMerger {
      * to its merged canonical peer URI when known.
      */
     fun resolvePeerAlias(peerUri: String): String = peerAliases[peerUri] ?: peerUri
+
+    fun loadPersistedAliases(dbPath: String): Map<String, String> {
+        val file = File(dbPath + ALIAS_MAP_SUFFIX)
+        if (!file.exists()) return emptyMap()
+        val parsed = LinkedHashMap<String, String>()
+        runCatching {
+            val raw = file.readText()
+            val entryRegex = Regex(""""((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+            for (match in entryRegex.findAll(raw)) {
+                val key = unescapeJson(match.groupValues[1])
+                val value = unescapeJson(match.groupValues[2])
+                parsed[key] = value
+            }
+        }
+        if (parsed.isNotEmpty()) {
+            peerAliases.putAll(parsed)
+        }
+        return parsed
+    }
+
+    internal fun clearInMemoryAliasesForTest() {
+        peerAliases.clear()
+    }
+
+    private fun persistAliases(dbPath: String, newAliases: Map<String, String>) {
+        if (newAliases.isEmpty()) return
+        val merged = LinkedHashMap<String, String>()
+        merged.putAll(loadPersistedAliases(dbPath))
+        merged.putAll(newAliases)
+        val json = merged.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
+            """"${escapeJson(k)}":"${escapeJson(v)}""""
+        }
+        runCatching {
+            val target = File(dbPath + ALIAS_MAP_SUFFIX)
+            val tmp = File(dbPath + ALIAS_MAP_SUFFIX + ".tmp")
+            tmp.writeText(json)
+            if (!tmp.renameTo(target)) {
+                target.writeText(json)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun escapeJson(s: String): String =
+        s.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun unescapeJson(s: String): String =
+        s.replace("\\\"", "\"").replace("\\\\", "\\")
 
     internal data class ParsedPeerUri(
         val canonicalUri: String,
@@ -433,6 +482,7 @@ object ConversationAliasMerger {
         if (!dbFile.exists() || dbFile.length() == 0L) {
             return MergeResult(skipped = true, skipReason = "db_missing")
         }
+        loadPersistedAliases(dbPath)
         if (isBackoffActive(dbPath, nowSeconds)) {
             return MergeResult(skipped = true, skipReason = "backoff_active")
         }
@@ -556,6 +606,7 @@ object ConversationAliasMerger {
                 db.setTransactionSuccessful()
                 clearFailureMarker(dbPath)
                 peerAliases.putAll(newAliases)
+                persistAliases(dbPath, newAliases)
                 return MergeResult(
                     skipped = false,
                     mergedRooms = plan.count { !it.renameInPlace },

@@ -137,8 +137,13 @@ class EditContactFragment : SlidingPaneChildFragment() {
             it.consume { refKey ->
                 if (refKey.isNotEmpty()) {
                     Log.i("$TAG Changes were applied, going back to details page")
+                    val toastRes = if (viewModel.movedSipEntryToPhoneNumber) {
+                        R.string.contact_editor_saved_as_phone_number_toast
+                    } else {
+                        R.string.contact_editor_saved_changes_toast
+                    }
                     (requireActivity() as GenericActivity).showGreenToast(
-                        getString(R.string.contact_editor_saved_changes_toast),
+                        getString(toastRes),
                         R.drawable.info
                     )
 

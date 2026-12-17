@@ -768,6 +768,24 @@ class CoreContext
         }
 
         computeUserAgent()
+        runCatching {
+            val dbPath = core.config.getString(
+                "storage",
+                "uri",
+                "${context.filesDir.absolutePath}/linphone.db"
+            ).orEmpty()
+            val scheme = core.config.getString("app", "chat_peer_scheme", "sips").orEmpty().ifEmpty { "sips" }
+            val result = ConversationAliasMerger.runForAndroid(context, dbPath, scheme)
+            if (result.mergedRooms > 0 || result.renamedRooms > 0) {
+                Log.i(
+                    "$TAG ConversationAliasMerger merged=${result.mergedRooms} renamed=${result.renamedRooms} deduped=${result.dedupedMessages}"
+                )
+            } else if (result.skipped) {
+                Log.i("$TAG ConversationAliasMerger skipped (${result.skipReason})")
+            }
+        }.onFailure {
+            Log.e("$TAG ConversationAliasMerger failed (rolled back cleanly): $it")
+        }
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         core.start()
     }
@@ -775,6 +793,16 @@ class CoreContext
     @WorkerThread
     fun onCoreStarted() {
         Log.i("$TAG Core started, updating configuration if required")
+        runCatching {
+            val dbPath = core.config.getString(
+                "storage",
+                "uri",
+                "${context.filesDir.absolutePath}/linphone.db"
+            ).orEmpty()
+            // Core has opened the merged DB and loaded chat rooms; delete the short-lived backup.
+            core.chatRooms
+            ConversationAliasMerger.cleanupBackup(dbPath)
+        }
         core.videoCodecPriorityPolicy = CodecPriorityPolicy.Auto
 
         // Set in the Core the list of directories from which it is allowed to delete a file related to a chat message

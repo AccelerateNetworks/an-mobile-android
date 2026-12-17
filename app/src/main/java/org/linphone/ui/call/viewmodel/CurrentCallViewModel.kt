@@ -159,6 +159,8 @@ class CurrentCallViewModel
 
     val hideSipAddresses = MutableLiveData<Boolean>()
 
+    val showDisplayedAddress = MutableLiveData<Boolean>(false)
+
     var terminatedByUser = false
 
     val isRemoteRecordingEvent: MutableLiveData<Event<Pair<Boolean, String>>> by lazy {
@@ -1188,7 +1190,6 @@ class CurrentCallViewModel
         canBePaused.postValue(canCallBePaused())
 
         val address = call.callLog.remoteAddress
-        displayedAddress.postValue(LinphoneUtils.getDisplayAddress(address))
 
         val model = if (conferenceInfo != null) {
             coreContext.contactsManager.getContactAvatarModelForConferenceInfo(conferenceInfo)
@@ -1211,6 +1212,18 @@ class CurrentCallViewModel
                 ContactAvatarModel(fakeFriend, address)
             }
         }
+
+        val subtitle = if (conferenceInfo != null) {
+            if (corePreferences.hideSipAddresses) "" else LinphoneUtils.getDisplayAddress(address)
+        } else if (corePreferences.hideSipAddresses) {
+            org.linphone.utils.PhoneNumberDisplayFormatter
+                .subtitleUnderName(model.contactName, address.asStringUriOnly())
+                .orEmpty()
+        } else {
+            LinphoneUtils.getDisplayAddress(address)
+        }
+        displayedAddress.postValue(subtitle)
+        showDisplayedAddress.postValue(subtitle.isNotEmpty())
 
         contact.postValue(model)
         displayedName.postValue(model.friend.name)

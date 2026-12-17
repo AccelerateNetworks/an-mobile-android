@@ -258,8 +258,8 @@ class LinphoneUtils {
         fun getDisplayAddress(address: Address): String {
             val username = address.username
             if (corePreferences.hideSipAddresses && !username.isNullOrEmpty()) {
-                // AN: never show a full SIP URI when they are hidden, only the number/extension (#25)
-                return username
+                // AN: never show a full SIP URI when they are hidden, only the formatted number/extension (#25)
+                return PhoneNumberDisplayFormatter.formatForDisplay(username)
             }
             if (!corePreferences.onlyDisplaySipUriUsername || username.isNullOrEmpty()) {
                 return getAddressAsCleanStringUriOnly(address)
@@ -289,7 +289,12 @@ class LinphoneUtils {
 
             // Do not return an empty display name
             return if (displayName.isNullOrEmpty()) {
-                address.username ?: address.asString()
+                val username = address.username
+                if (!username.isNullOrEmpty() && corePreferences.hideSipAddresses) {
+                    PhoneNumberDisplayFormatter.formatForDisplay(username)
+                } else {
+                    username ?: address.asString()
+                }
             } else {
                 displayName
             }

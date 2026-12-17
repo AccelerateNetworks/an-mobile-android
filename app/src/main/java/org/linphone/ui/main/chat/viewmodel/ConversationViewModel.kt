@@ -66,6 +66,8 @@ class ConversationViewModel
 
     val avatarModel = MutableLiveData<ContactAvatarModel>()
 
+    val formattedSubtitle = MutableLiveData<String>("")
+
     val isEmpty = MutableLiveData<Boolean>()
 
     val isMuted = MutableLiveData<Boolean>()
@@ -735,13 +737,20 @@ class ConversationViewModel
         }
 
         val avatar = if (LinphoneUtils.isChatRoomAGroup(chatRoom)) {
+            formattedSubtitle.postValue("")
             val fakeFriend = coreContext.core.createFriend()
             fakeFriend.name = chatRoom.subjectUtf8
             val model = ContactAvatarModel(fakeFriend)
             model.updateSecurityLevelUsingConversation(chatRoom)
             model
         } else {
-            coreContext.contactsManager.getContactAvatarModelForAddress(address)
+            val model = coreContext.contactsManager.getContactAvatarModelForAddress(address)
+            formattedSubtitle.postValue(
+                org.linphone.utils.PhoneNumberDisplayFormatter
+                    .subtitleUnderName(model.contactName, address.asStringUriOnly())
+                    .orEmpty()
+            )
+            model
         }
         avatarModel.postValue(avatar)
     }

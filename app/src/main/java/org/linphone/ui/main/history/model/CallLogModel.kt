@@ -51,8 +51,14 @@ class CallLogModel
     /** The caller's number when the peer's username is one, shown even when SIP addresses are hidden (#50). */
     val phoneNumber: String = address.username.orEmpty().let { username ->
         val digits = username.removePrefix("+")
-        if (digits.isNotEmpty() && digits.all { it in '0'..'9' }) username else ""
+        if (digits.isNotEmpty() && digits.all { it in '0'..'9' }) {
+            org.linphone.utils.PhoneNumberDisplayFormatter.formatForDisplay(username)
+        } else {
+            ""
+        }
     }
+
+    val formattedSubtitle: String
 
     val avatarModel: ContactAvatarModel
 
@@ -103,6 +109,13 @@ class CallLogModel
             friendExists = coreContext.contactsManager.isContactAvailable(friend)
         }
         displayedAddress = LinphoneUtils.getDisplayAddress(address)
+        formattedSubtitle = if (wasConference) {
+            ""
+        } else {
+            org.linphone.utils.PhoneNumberDisplayFormatter
+                .subtitleUnderName(avatarModel.contactName, address.asStringUriOnly())
+                .orEmpty()
+        }
 
         iconResId = LinphoneUtils.getCallIconResId(callLog.status, callLog.dir)
     }

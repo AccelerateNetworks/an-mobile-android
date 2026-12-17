@@ -283,6 +283,8 @@
     <string name="settings_calls_do_not_disturb_title">Do not disturb</string>
     <string name="settings_calls_do_not_disturb_subtitle">Incoming calls are declined and messages arrive silently</string>
     <string name="do_not_disturb_enabled_alert">Do not disturb is on</string>
+    <string name="do_not_disturb_turn_off">Turn off</string>
+    <string name="do_not_disturb_turn_off_accessibility">Turn off Do not disturb</string>
     <string name="settings_calls_vibrate_while_ringing_title">Vibrate while incoming call is ringing</string>
     <string name="settings_calls_auto_record_title">Automatically start recording calls</string>
     <string name="settings_calls_change_ringtone_title">Change ringtone</string>

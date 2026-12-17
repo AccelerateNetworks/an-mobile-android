@@ -1,0 +1,52 @@
+{
+  "version": "2026-12-16",
+  "wire_format": "1NXXNXXXXXX",
+  "us_display_format": "(NXX) NXX-XXXX",
+  "wire_canonicalization": [
+    { "input": "4253338358", "expected": "14253338358", "note": "10-digit NANP" },
+    { "input": "14253338358", "expected": "14253338358", "note": "11-digit NANP" },
+    { "input": "+14253338358", "expected": "14253338358", "note": "E.164 NANP" },
+    { "input": "+1 425 333 8358", "expected": "14253338358", "note": "E.164 with spaces" },
+    { "input": "1-425-333-8358", "expected": "14253338358", "note": "11-digit with hyphens" },
+    { "input": "(206) 858-8757", "expected": "12068588757", "note": "US national display format" },
+    { "input": "206.858.8757", "expected": "12068588757", "note": "dotted 10-digit" },
+    { "input": "  (206) 858-8757  ", "expected": "12068588757", "note": "leading and trailing spaces" },
+    { "input": "1 (800) 555-1234", "expected": "18005551234", "note": "toll-free NANP" },
+    { "input": "42533383589", "expected": "42533383589", "note": "11 digits not starting with 1: must NOT truncate" },
+    { "input": "+1425333835899", "expected": "+1425333835899", "note": "12+ digits: must NOT truncate" },
+    { "input": "447911123456", "expected": "447911123456", "note": "international 12 digits unchanged" },
+    { "input": "+447911123456", "expected": "+447911123456", "note": "international E.164 unchanged" },
+    { "input": "+4425333835", "expected": "+4425333835", "note": "10 digits with leading + is not US national" },
+    { "input": "011 44 7911 123456", "expected": "011 44 7911 123456", "note": "international dial prefix unchanged" },
+    { "input": "1234567890", "expected": "1234567890", "note": "invalid NANP NPA starting with 1" },
+    { "input": "0234567890", "expected": "0234567890", "note": "invalid NANP NPA starting with 0" },
+    { "input": "14250123456", "expected": "14250123456", "note": "invalid NANP NXX starting with 0" },
+    { "input": "20", "expected": "20", "note": "2-digit extension" },
+    { "input": "100", "expected": "100", "note": "3-digit extension" },
+    { "input": "411", "expected": "411", "note": "3-digit service code" },
+    { "input": "22395", "expected": "22395", "note": "5-digit SMS short code" },
+    { "input": "726456", "expected": "726456", "note": "6-digit SMS short code" },
+    { "input": "*97", "expected": "*97", "note": "voicemail feature code" },
+    { "input": "*9664", "expected": "*9664", "note": "music line test code" },
+    { "input": "alice", "expected": "alice", "note": "SIP username" },
+    { "input": "550e8400-e29b-41d4-a716-446655440000", "expected": "550e8400-e29b-41d4-a716-446655440000", "note": "group UUID" }
+  ],
+  "us_display": [
+    { "input": "12068588757", "expected": "(206) 858-8757" },
+    { "input": "+12068588757", "expected": "(206) 858-8757" },
+    { "input": "2068588757", "expected": "(206) 858-8757" },
+    { "input": "18005551234", "expected": "(800) 555-1234" },
+    { "input": "100", "expected": "100" },
+    { "input": "22395", "expected": "22395" },
+    { "input": "726456", "expected": "726456" },
+    { "input": "+447911123456", "expected": "+447911123456" }
+  ],
+  "sip_field_4_1": [
+    { "input": "1001@other.example.com", "expected_phone": "1001" },
+    { "input": "2068588757@other.example.com", "expected_phone": "2068588757" },
+    { "input": "+12068588757@pbx.example.com.evil.net", "expected_phone": "+12068588757" },
+    { "input": "14253338358@sip.callpipe.com", "expected_phone": "14253338358" },
+    { "input": "alice@example.com", "expected_phone": null },
+    { "input": "24253338358@example.com", "expected_phone": null }
+  ]
+}

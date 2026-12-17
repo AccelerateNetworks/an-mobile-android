@@ -45,14 +45,35 @@
             android:textSize="16sp"
             android:maxLines="1"
             android:ellipsize="end"
-            app:layout_constraintEnd_toStartOf="@id/alert_close"
+            app:layout_constraintEnd_toStartOf="@id/alert_dnd_turn_off"
             app:layout_constraintStart_toEndOf="@id/alert_icon"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent"/>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style_700"
+            android:id="@+id/alert_dnd_turn_off"
+            android:onClick="@{() -> viewModel.disableDoNotDisturb()}"
+            android:visibility="@{viewModel.isDoNotDisturbAlert ? View.VISIBLE : View.GONE, default=gone}"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="36dp"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:layout_marginEnd="12dp"
+            android:text="@string/do_not_disturb_turn_off"
+            android:textColor="@color/bc_white"
+            android:textSize="14sp"
+            android:contentDescription="@string/do_not_disturb_turn_off_accessibility"
+            app:layout_constraintEnd_toStartOf="@id/alert_close"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"/>
 
         <ImageView
             android:id="@+id/alert_close"
             android:onClick="@{() -> viewModel.closeTopBar()}"
+            android:visibility="@{viewModel.isDoNotDisturbAlert ? View.GONE : View.VISIBLE, default=visible}"
             android:layout_width="@dimen/icon_size"
             android:layout_height="@dimen/icon_size"
             android:adjustViewBounds="true"

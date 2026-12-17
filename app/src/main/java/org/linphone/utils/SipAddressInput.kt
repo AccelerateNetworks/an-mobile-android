@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Accelerate Networks.
+ * Copyright (c) 2010-2026 Belledonne Communications SARL.
  *
  * This file is part of linphone-android
  * (see https://www.linphone.org).
@@ -20,22 +20,18 @@
 package org.linphone.utils
 
 /**
- * What a user typed into a contact's SIP address field (an-mobile-android#36).
+ * Classifies what a user typed into a contact's SIP address field (an-mobile-android#36,
+ * updated per Dec 10 decision 4.1).
  *
- * People type phone numbers there ("4253338358", "+1 425 333 8358", "sip:4253338358@pbx..."), which
- * were then stored as SIP addresses: shown as full URIs and not matched as numbers. Per the
- * decision on the issue, digits before the '@' are a phone number.
+ * All calls route through FusionPBX, which rewrites the domain to the customer's own, and open
+ * SIP-to-SIP calling is not supported. Any valid phone number or extension typed before '@' is
+ * therefore saved as a phone number regardless of domain, while malformed digit strings (e.g.
+ * 11 digits not starting with 1) stay untouched as typed.
  */
 object SipAddressInput {
     private val SCHEMES = listOf("sips:", "sip:")
 
-    /**
-     * The phone number in [input]'s user part (separators removed), or null if it isn't one.
-     * With a domain other than [ownDomain] (compared ignoring case), only a valid phone number
-     * qualifies: 10 digits, 11 digits starting with 1, or "+" followed by 8 to 15 digits. Any
-     * other entry on another domain is a SIP address.
-     */
-    fun phoneNumberIn(input: String, ownDomain: String?): String? {
+    fun phoneNumberIn(input: String, ownDomain: String? = null): String? {
         var value = input.trim()
         for (scheme in SCHEMES) {
             if (value.startsWith(scheme, ignoreCase = true)) {
@@ -46,13 +42,12 @@ object SipAddressInput {
         val userPart = value.substringBefore('@')
         val number = DialPrefixPolicy.dialableDigits(userPart) ?: return null
         if (!value.contains('@')) return number
-        val domain = value.substringAfter('@').substringBefore(';').substringBefore(':').substringBefore('>')
-        if (ownDomain != null && domain.equals(ownDomain, ignoreCase = true)) return number
-        return number.takeIf { isValidPhoneNumber(it) }
+        return number.takeIf { isValidPhoneNumberOrExtension(it) }
     }
 
-    private fun isValidPhoneNumber(number: String): Boolean {
+    private fun isValidPhoneNumberOrExtension(number: String): Boolean {
         if (number.startsWith("+")) return number.length - 1 in 8..15
-        return number.length == 10 || (number.length == 11 && number.startsWith("1"))
+        if (number.length in 1..10) return true
+        return number.length == 11 && number.startsWith("1")
     }
 }

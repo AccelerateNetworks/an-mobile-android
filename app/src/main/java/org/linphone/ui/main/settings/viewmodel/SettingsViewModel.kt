@@ -891,9 +891,10 @@ class SettingsViewModel
                     config.port2 = tunnelDualPort.value?.toIntOrNull() ?: 0
                 }
 
-                tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
-
+                // Add the server before setting the mode: switching to Auto starts the UDP
+                // mirror probe at once, and with an empty server list it gives up.
                 tunnel?.addServer(config)
+                tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
                 Log.i("$TAG Tunnel configuration added into Core")
             }
         }

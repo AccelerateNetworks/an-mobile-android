@@ -871,9 +871,10 @@ class CoreContext
             // AN: check for updates against our server, as iOS does, never against stock Linphone
             // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
             val updateServerUrl = corePreferences.checkForUpdateServerUrl
-            if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
+            val migratedUpdateUrl = org.linphone.utils.UpdateCheckUrlMigration.migrateIfLegacy(updateServerUrl)
+            if (migratedUpdateUrl != null) {
                 Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
-                corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
+                corePreferences.checkForUpdateServerUrl = migratedUpdateUrl
             }
 
             corePreferences.linphoneConfigurationVersion = currentVersion

@@ -293,6 +293,9 @@
     <string name="settings_advanced_calls_rfc_2833_dmtf_title">Use RFC 2833 for DTMFs</string>
     <string name="settings_advanced_calls_sip_info_dmtf_title">Use SIP INFO for DTMFs</string>
     <string name="settings_advanced_calls_proximity_sensor_title">Use proximity sensor to turn OFF the screen when near the ear</string>
+    <string name="settings_advanced_calls_mic_gain_title">Microphone gain</string>
+    <string name="settings_advanced_calls_speaker_gain_title">Speaker gain</string>
+    <string name="settings_advanced_calls_reset_audio_gains">Reset audio gains to defaults</string>
     <string name="settings_conversations_title">Conversations</string>
     <string name="settings_conversations_auto_download_title">Auto-download files</string>
     <string name="settings_conversations_auto_export_media_to_native_gallery_title">Make downloaded media public</string>
@@ -1072,7 +1075,6 @@
     <string name="content_description_cancel_files_or_text_pending_sharing">Click to cancel files or text pending sharing</string>
     <string name="content_description_close_drawer_menu">Closes menu</string>
     <string name="contact_editor_saved_as_phone_number_toast">Saved as phone number</string>
-
     <!-- Copy of private hosts_allowlist_sample in androidx.car.app:app:1.7.0-beta01, as they recommend it -->
     <string-array name="hosts_allowlist_sample_copy" translatable="false">
         <item>fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf,

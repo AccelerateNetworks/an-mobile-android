@@ -45,6 +45,7 @@ import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.settings.model.CardDavLdapModel
 import org.linphone.ui.main.settings.model.CodecModel
 import org.linphone.utils.AppUtils
+import org.linphone.utils.AudioGainConfig
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 import org.linphone.utils.ProvisioningUrl
@@ -86,6 +87,11 @@ class SettingsViewModel
     val adaptiveRateControlEnabled = MutableLiveData<Boolean>()
 
     val videoFecEnabled = MutableLiveData<Boolean>()
+
+    val micGainProgress = MutableLiveData<Int>()
+    val micGainLabel = MutableLiveData<String>()
+    val playbackGainProgress = MutableLiveData<Int>()
+    val playbackGainLabel = MutableLiveData<String>()
 
     val isVibrationAvailable = MutableLiveData<Boolean>()
     val doNotDisturb = MutableLiveData<Boolean>()
@@ -349,6 +355,12 @@ class SettingsViewModel
             adaptiveRateControlEnabled.postValue(core.isAdaptiveRateControlEnabled)
 
             videoFecEnabled.postValue(core.isFecEnabled)
+            val initialMicDb = AudioGainConfig.clampGainDb(core.micGainDb)
+            micGainProgress.postValue(AudioGainConfig.dbToSliderProgress(initialMicDb))
+            micGainLabel.postValue(AudioGainConfig.formatGainDb(initialMicDb))
+            val initialPlaybackDb = AudioGainConfig.clampGainDb(core.playbackGainDb)
+            playbackGainProgress.postValue(AudioGainConfig.dbToSliderProgress(initialPlaybackDb))
+            playbackGainLabel.postValue(AudioGainConfig.formatGainDb(initialPlaybackDb))
             doNotDisturb.postValue(corePreferences.doNotDisturb)
             vibrateDuringIncomingCall.postValue(core.isVibrationOnIncomingCallEnabled)
             autoRecordCalls.postValue(corePreferences.automaticallyStartCallRecording)
@@ -504,6 +516,43 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             core.isFecEnabled = newValue
             videoFecEnabled.postValue(core.isFecEnabled)
+        }
+    }
+
+    @UiThread
+    fun setMicGainFromProgress(progress: Int) {
+        val clampedDb = AudioGainConfig.sliderProgressToDb(progress)
+        micGainProgress.value = AudioGainConfig.dbToSliderProgress(clampedDb)
+        micGainLabel.value = AudioGainConfig.formatGainDb(clampedDb)
+        coreContext.postOnCoreThread { core ->
+            core.micGainDb = clampedDb
+            Log.i("$TAG Updated microphone gain to [$clampedDb dB]")
+        }
+    }
+
+    @UiThread
+    fun setPlaybackGainFromProgress(progress: Int) {
+        val clampedDb = AudioGainConfig.sliderProgressToDb(progress)
+        playbackGainProgress.value = AudioGainConfig.dbToSliderProgress(clampedDb)
+        playbackGainLabel.value = AudioGainConfig.formatGainDb(clampedDb)
+        coreContext.postOnCoreThread { core ->
+            core.playbackGainDb = clampedDb
+            Log.i("$TAG Updated speaker gain to [$clampedDb dB]")
+        }
+    }
+
+    @UiThread
+    fun resetAudioGainsToDefaults() {
+        val defaultMic = AudioGainConfig.DEFAULT_MIC_GAIN_DB
+        val defaultSpeaker = AudioGainConfig.DEFAULT_SPEAKER_GAIN_DB
+        micGainProgress.value = AudioGainConfig.dbToSliderProgress(defaultMic)
+        micGainLabel.value = AudioGainConfig.formatGainDb(defaultMic)
+        playbackGainProgress.value = AudioGainConfig.dbToSliderProgress(defaultSpeaker)
+        playbackGainLabel.value = AudioGainConfig.formatGainDb(defaultSpeaker)
+        coreContext.postOnCoreThread { core ->
+            core.micGainDb = defaultMic
+            core.playbackGainDb = defaultSpeaker
+            Log.i("$TAG Reset audio gains to defaults (mic=[$defaultMic dB], speaker=[$defaultSpeaker dB])")
         }
     }
 

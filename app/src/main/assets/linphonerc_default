@@ -57,4 +57,7 @@ contacts_filter=sip.linphone.org
 [account_creator]
 url=https://subscribe.linphone.org/api/
 
+[sound]
+mic_gain_db=6
+
 ## End of default rc

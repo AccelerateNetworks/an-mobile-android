@@ -884,6 +884,22 @@ class CoreContext
             Log.i("$TAG No configuration migration required")
         }
 
+        // Seed +6 dB mic gain default once for existing installs without overwriting user adjustments (#38)
+        if (org.linphone.utils.AudioGainConfig.seedDefaultMicGainIfUnset(
+                hasEntry = {
+                    core.config.hasEntry(
+                        org.linphone.utils.AudioGainConfig.SOUND_SECTION,
+                        org.linphone.utils.AudioGainConfig.MIC_GAIN_KEY
+                    ) != 0
+                },
+                setMicGain = { core.micGainDb = it }
+            )
+        ) {
+            Log.i(
+                "$TAG Seeded default mic_gain_db=[${org.linphone.utils.AudioGainConfig.DEFAULT_MIC_GAIN_DB}] dB"
+            )
+        }
+
         for (account in core.accountList) {
             applyUsDialPlan(account)
         }

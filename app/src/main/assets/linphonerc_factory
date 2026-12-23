@@ -10,6 +10,7 @@ force_ice_disablement=0
 
 [rtp]
 accept_any_encryption=1
+jitter_buffer_max_size=120
 
 [sip]
 guess_hostname=1

@@ -55,6 +55,10 @@ class SettingsViewModel
     constructor() : GenericViewModel() {
     companion object {
         private const val TAG = "[Settings ViewModel]"
+
+        // Our tunnel server's Auto mode probe port (an-tunnel on flexisip.prod)
+        private const val DEFAULT_TUNNEL_MIRROR_PORT = 20000
+        private const val DEFAULT_TUNNEL_MIRROR_DELAY_MS = 1000
     }
 
     val expandSecurity = MutableLiveData<Boolean>()
@@ -868,16 +872,23 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             if (core.tunnelAvailable()) {
                 val tunnel = core.tunnel
+                // Keep the Auto mode probe settings (UDP mirror port and delay) that came
+                // from provisioning: the UI does not show them, and a new TunnelConfig
+                // would reset the mirror port to 12345, where our server does not answer,
+                // so Auto mode would always use the tunnel.
+                val previous = tunnel?.servers?.firstOrNull()
                 tunnel?.cleanServers()
 
                 val config = Factory.instance().createTunnelConfig()
                 config.host = tunnelMainHost.value.orEmpty().trim()
-                config.port = tunnelMainPort.value?.toInt() ?: 0
+                config.port = tunnelMainPort.value?.toIntOrNull() ?: 0
+                config.remoteUdpMirrorPort = previous?.remoteUdpMirrorPort ?: DEFAULT_TUNNEL_MIRROR_PORT
+                config.delay = previous?.delay ?: DEFAULT_TUNNEL_MIRROR_DELAY_MS
 
                 tunnel?.isDualModeEnabled = tunnelDualMode.value == true
                 if (tunnelDualMode.value == true) {
                     config.host2 = tunnelDualHost.value.orEmpty().trim()
-                    config.port2 = tunnelDualPort.value?.toInt() ?: 0
+                    config.port2 = tunnelDualPort.value?.toIntOrNull() ?: 0
                 }
 
                 tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)

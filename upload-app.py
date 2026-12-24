@@ -37,9 +37,9 @@ argparser.add_argument('aab_file',
                        default="app-release.aab",
                        help='The path to the AAB file to upload.')
 argparser.add_argument('--track',
-                       choices=["alpha", "beta", "production", "rollout"],
-                       default="alpha",
-                       help="the track to release the APK on")
+                       action="append",
+                       choices=["internal", "alpha", "beta", "production", "rollout"],
+                       help="a track to release the bundle on; repeat for several (default: alpha)")
 
 
 def main():
@@ -63,17 +63,18 @@ def main():
 
     print('Version code %d has been uploaded' % bundle_response['versionCode'])
 
-    track_response = service.edits().tracks().update(
-        editId=edit_id,
-        track=flags.track,
-        packageName=package_name,
-        body={u'releases': [{
-            u'name': flags.version_name,
-            u'versionCodes': [str(bundle_response['versionCode'])],
-            u'status': u'completed',
-        }]}).execute()
+    for track in flags.track or ["alpha"]:
+        track_response = service.edits().tracks().update(
+            editId=edit_id,
+            track=track,
+            packageName=package_name,
+            body={u'releases': [{
+                u'name': flags.version_name,
+                u'versionCodes': [str(bundle_response['versionCode'])],
+                u'status': u'completed',
+            }]}).execute()
 
-    print('Track %s is set with releases: %s' % (track_response['track'], str(track_response['releases'])))
+        print('Track %s is set with releases: %s' % (track_response['track'], str(track_response['releases'])))
 
     try:
         commit_request = service.edits().commit(editId=edit_id, packageName=package_name).execute()

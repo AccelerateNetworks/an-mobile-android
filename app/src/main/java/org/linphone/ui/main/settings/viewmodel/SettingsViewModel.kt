@@ -786,6 +786,7 @@ class SettingsViewModel
         val newValue = useWifiOnly.value == false
         coreContext.postOnCoreThread { core ->
             core.isWifiOnlyEnabled = newValue
+            coreContext.networkMonitor?.refresh()
             useWifiOnly.postValue(newValue)
         }
     }

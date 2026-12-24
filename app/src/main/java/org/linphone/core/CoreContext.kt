@@ -144,6 +144,10 @@ class CoreContext
     @SuppressLint("HandlerLeak")
     private lateinit var coreThread: Handler
 
+    // Replaces the SDK's network monitor, see NetworkReachabilityMonitor; [app] own_network_monitor=0 turns it off
+    var networkMonitor: NetworkReachabilityMonitor? = null
+        private set
+
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         @WorkerThread
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -731,7 +735,15 @@ class CoreContext
         val looper = Looper.myLooper() ?: return
         coreThread = Handler(looper)
 
+        val ownNetworkMonitor = corePreferences.config.getBool("app", "own_network_monitor", true)
+        // The Core reads it again after remote provisioning, so it stays in the config. A build without the
+        // monitor would then run with the network always reachable, missing changes, until this is set back to 1.
+        corePreferences.config.setInt("sip", "auto_net_state_mon", if (ownNetworkMonitor) 0 else 1)
+
         core = Factory.instance().createCoreWithConfig(corePreferences.config, context)
+        if (ownNetworkMonitor) {
+            networkMonitor = NetworkReachabilityMonitor(context, core, coreThread)
+        }
         core.isAutoIterateEnabled = true
         core.addListener(coreListener)
 
@@ -788,6 +800,7 @@ class CoreContext
         }
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         core.start()
+        networkMonitor?.start()
     }
 
     @WorkerThread
@@ -958,6 +971,7 @@ class CoreContext
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
 
+        networkMonitor?.stop()
         core.stop()
 
         // It's very unlikely the process will survive until the Core reaches GlobalStateOff sadly

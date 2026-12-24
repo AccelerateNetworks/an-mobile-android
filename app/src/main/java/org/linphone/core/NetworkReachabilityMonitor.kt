@@ -1,0 +1,207 @@
+/*
+ * Copyright (c) 2026 Accelerate Networks.
+ *
+ * This file is part of linphone-android
+ * (see https://www.linphone.org).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.linphone.core
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import androidx.annotation.WorkerThread
+import org.linphone.core.tools.Log
+
+/**
+ * Tells the Core when the network is usable, instead of the SDK's own monitor.
+ *
+ * The SDK decides from the deprecated NetworkInfo API. After Doze (and on Android 17) getNetworkInfo()
+ * can return null or "not connected" while the network works, so the SDK sets the network unreachable,
+ * which closes the SIP connection of a call that is ringing: the answer then bypasses Flexisip's media
+ * relay and the call has no audio. The SDK also never rechecks when Android lifts the Doze block.
+ *
+ * Here the default network counts as usable when Android says it has internet and the app isn't blocked
+ * from using it. Losing the network only takes effect after a short wait, and not at all while a call is
+ * ringing or in progress unless the network itself is gone. A change of default network resets the
+ * transports (unreachable then reachable) like the SDK does.
+ */
+class NetworkReachabilityMonitor(
+    private val context: Context,
+    private val core: Core,
+    private val handler: Handler
+) {
+    companion object {
+        private const val TAG = "[Network Reachability Monitor]"
+
+        // How long the network has to stay unusable before the Core is told
+        private const val DOWN_DELAY_MS = 3000L
+    }
+
+    private val connectivityManager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    private var network: Network? = null
+    private var capabilities: NetworkCapabilities? = null
+    private var blocked = false
+    private var dnsServers: List<String> = emptyList()
+
+    // What the Core was last told, and on which network
+    private var reportedReachable: Boolean? = null
+    private var reportedNetwork: Network? = null
+
+    private var registered = false
+    private val applyDown = Runnable { apply(force = true) }
+
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            Log.i("$TAG Default network [$network] is available")
+            this@NetworkReachabilityMonitor.network = network
+            capabilities = connectivityManager.getNetworkCapabilities(network)
+            updateDns(connectivityManager.getLinkProperties(network))
+            apply()
+        }
+
+        override fun onLost(network: Network) {
+            Log.w("$TAG Default network [$network] has been lost")
+            if (this@NetworkReachabilityMonitor.network == network) {
+                this@NetworkReachabilityMonitor.network = null
+                capabilities = null
+                blocked = false
+            }
+            apply(networkGone = true)
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            if (this@NetworkReachabilityMonitor.network != network) return
+            val hadInternet = hasInternet(capabilities)
+            capabilities = networkCapabilities
+            if (hadInternet != hasInternet(networkCapabilities)) {
+                Log.i("$TAG Default network [$network] internet capability is now [${hasInternet(networkCapabilities)}]")
+                apply()
+            }
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            if (this@NetworkReachabilityMonitor.network != network) return
+            updateDns(linkProperties)
+        }
+
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            if (this@NetworkReachabilityMonitor.network != network) return
+            if (this@NetworkReachabilityMonitor.blocked != blocked) {
+                Log.i("$TAG App access to default network [$network] is now [${if (blocked) "blocked" else "allowed"}]")
+                this@NetworkReachabilityMonitor.blocked = blocked
+                apply()
+            }
+        }
+    }
+
+    @WorkerThread
+    fun start() {
+        if (registered) return
+        Log.i("$TAG Starting, the SDK's automatic network state monitoring is disabled")
+        connectivityManager.registerDefaultNetworkCallback(callback, handler)
+        registered = true
+        // The callback reports the current default network right away; until then the Core waits
+        // for it like after any network change
+    }
+
+    @WorkerThread
+    fun stop() {
+        if (!registered) return
+        handler.removeCallbacks(applyDown)
+        try {
+            connectivityManager.unregisterNetworkCallback(callback)
+        } catch (e: IllegalArgumentException) {
+            Log.w("$TAG Callback wasn't registered: $e")
+        }
+        registered = false
+    }
+
+    // Call after a setting that changes the answer (WiFi only)
+    @WorkerThread
+    fun refresh() {
+        apply()
+    }
+
+    private fun hasInternet(caps: NetworkCapabilities?): Boolean {
+        return caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    private fun isWifiOrEthernet(caps: NetworkCapabilities?): Boolean {
+        return caps != null && (
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            )
+    }
+
+    private fun usable(): Boolean {
+        if (network == null || blocked || !hasInternet(capabilities)) return false
+        if (core.isWifiOnlyEnabled && !isWifiOrEthernet(capabilities)) return false
+        return true
+    }
+
+    private fun updateDns(linkProperties: LinkProperties?) {
+        val servers = linkProperties?.dnsServers?.mapNotNull { it.hostAddress } ?: return
+        if (servers.isEmpty() || servers == dnsServers) return
+        dnsServers = servers
+        Log.i("$TAG DNS servers are now $servers")
+        core.setDnsServers(servers.toTypedArray())
+    }
+
+    @WorkerThread
+    private fun apply(force: Boolean = false, networkGone: Boolean = false) {
+        handler.removeCallbacks(applyDown)
+        val reachable = usable()
+
+        if (reachable) {
+            if (reportedReachable == true && reportedNetwork != null && reportedNetwork != network) {
+                Log.i("$TAG Default network changed from [$reportedNetwork] to [$network], resetting transports")
+                tell(false)
+            }
+            if (reportedReachable != true) tell(true)
+            reportedNetwork = network
+            return
+        }
+
+        if (reportedReachable == false) return
+
+        val callInProgress = core.callsNb > 0
+        if (callInProgress && !networkGone && network != null) {
+            // e.g. a "blocked" or capability glitch while ringing: dropping SIP now kills the call's media
+            Log.w("$TAG Network looks unusable but a call is in progress on [$network], keeping it")
+            return
+        }
+        if (!force && reportedReachable != null) {
+            Log.w("$TAG Network looks unusable, telling the Core in ${DOWN_DELAY_MS}ms unless it recovers")
+            handler.postDelayed(applyDown, DOWN_DELAY_MS)
+            return
+        }
+        tell(false)
+        reportedNetwork = null
+    }
+
+    private fun tell(reachable: Boolean) {
+        Log.i(
+            "$TAG Network reachable [$reachable] (network [$network], blocked [$blocked], internet [${hasInternet(capabilities)}], WiFi only [${core.isWifiOnlyEnabled}])"
+        )
+        reportedReachable = reachable
+        core.isNetworkReachable = reachable
+    }
+}

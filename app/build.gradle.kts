@@ -283,6 +283,7 @@ dependencies {
     implementation(libs.androidx.splashscreen)
     implementation(libs.androidx.telecom)
     implementation(libs.androidx.media)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.slidingpanelayout)

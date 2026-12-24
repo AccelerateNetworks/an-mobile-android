@@ -45,7 +45,10 @@ jobs:
           fi
         done
         echo "::warning::no an-* tag within 400 commits; the build will stamp no-tag"
-    - run: "./gradlew app:dependencies | grep org.linphone"
+    - run: |
+        ./gradlew app:dependencies | grep org.linphone
+        # the build must use the an-tunnel SDK from sdk-maven/, never the linphone.org one
+        ./gradlew app:dependencies | grep -q "org.linphone:linphone-sdk-android:[0-9.]*-an"
     - run: "./gradlew assembleRelease"
     - run: "./gradlew bundleRelease"
     - run: cp app/build/outputs/apk/release/*.apk .

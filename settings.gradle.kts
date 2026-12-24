@@ -23,6 +23,9 @@ dependencyResolutionManagement {
             }
         }
 
+        // The SDK must carry an-tunnel (LinphoneTunnel); the linphone.org build has none, so org.linphone
+        // never resolves from there. A local SDK build (-PLinphoneSdkBuildDir, its version set in
+        // gradle/libs.versions.toml) comes first; otherwise sdk-maven/, filled by tools/import-sdk.sh.
         val localSdk = File("${providers.gradleProperty("LinphoneSdkBuildDir").get()}/maven_repository/org/linphone/linphone-sdk-android/maven-metadata.xml")
         if (localSdk.exists()) {
             val localSdkPath = providers.gradleProperty("LinphoneSdkBuildDir").get()
@@ -36,14 +39,13 @@ dependencyResolutionManagement {
                     includeGroup("org.linphone")
                 }
             }
-        } else {
-            maven {
-                println("Using CI built SDK from maven repository at https://download.linphone.org/maven_repository")
-                name = "linphone.org maven repository"
-                url = uri("https://download.linphone.org/maven_repository")
-                content {
-                    includeGroup("org.linphone")
-                }
+        }
+        maven {
+            println("Using the an-tunnel SDK from sdk-maven/")
+            name = "an-tunnel linphone-sdk"
+            url = uri("file://${rootDir}/sdk-maven/")
+            content {
+                includeGroup("org.linphone")
             }
         }
     }

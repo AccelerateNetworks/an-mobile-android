@@ -277,6 +277,10 @@ class CoreContext
         override fun onGlobalStateChanged(core: Core, state: GlobalState, message: String) {
             Log.i("$TAG Global state changed [$state]")
 
+            if (state == GlobalState.Startup) {
+                forgetSharedInstanceId(core)
+            }
+
             if (state == GlobalState.On) {
                 // Wait for GlobalState.ON as some settings modification won't be saved
                 // in RC file if Core isn't ON
@@ -772,6 +776,27 @@ class CoreContext
     override fun quitSafely(): Boolean {
         destroyCore()
         return super.quitSafely()
+    }
+
+    // Our provisioning template used to give every device this same [misc] uuid, so every phone registered
+    // with the same +sip.instance (and GRUU): two devices on one extension replaced each other. Replace it
+    // with an id made once for this install, kept in [app] so a provisioning that still sends the shared one
+    // can't make the device change identity on every launch. The Core reads [misc] uuid right after
+    // GlobalState.Startup, including when remote provisioning restarts it.
+    @WorkerThread
+    private fun forgetSharedInstanceId(core: Core) {
+        val sharedUuid = "317971da-65c4-419f-a0ca-69fe26523e2b"
+        val config = core.config
+        if (config.getString("misc", "uuid", null) != sharedUuid) return
+
+        var own = config.getString("app", "instance_uuid", null)
+        if (own.isNullOrEmpty() || own == sharedUuid) {
+            own = java.util.UUID.randomUUID().toString()
+            config.setString("app", "instance_uuid", own)
+        }
+        Log.w("$TAG [misc] uuid is the one our provisioning gave every device, using this install's own [$own]")
+        config.setString("misc", "uuid", own)
+        config.sync()
     }
 
     @WorkerThread

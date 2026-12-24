@@ -27,7 +27,6 @@ import org.linphone.core.ChatMessage
 import org.linphone.core.ChatMessageListenerStub
 import org.linphone.core.ChatMessageReaction
 import org.linphone.core.tools.Log
-import org.linphone.utils.LinphoneUtils
 
 class MessageReactionsModel
     @WorkerThread

@@ -1,0 +1,75 @@
+diff -ru a/AndroidPlatformHelper.java b/AndroidPlatformHelper.java
+--- a/liblinphone/wrappers/java/classes/org/linphone/core/tools/AndroidPlatformHelper.java	2026-12-24 10:23:16.904490187 -0800
++++ b/liblinphone/wrappers/java/classes/org/linphone/core/tools/AndroidPlatformHelper.java	2026-12-24 10:23:36.707838178 -0800
+@@ -1166,8 +1166,10 @@
+                         Log.i("[Platform Helper] App is in background, checking if network is still available");
+                         boolean connected = mNetworkManager.isCurrentlyConnected(mContext);
+                         if (!connected) {
+-                            Log.w("[Platform Helper] No connectivity: setting network unreachable and aborting periodic network availability check");
++                            // Keep checking: Doze lifting its block may be the only sign the network is back
++                            Log.w("[Platform Helper] No connectivity: setting network unreachable, checking again later");
+                             setNetworkReachable(mNativePtr, false);
++                            updateNetworkReachabilityPeriodically(delay);
+                         } else {
+                             Log.i("[Platform Helper] Network seems to still be available, checking again later");
+                             updateNetworkReachabilityPeriodically(delay);
+@@ -1194,6 +1196,12 @@
+ 
+         boolean connected = mNetworkManager.isCurrentlyConnected(mContext);
+         if (!connected) {
++            if (mCore != null && mCore.getCallsNb() > 0 && mNetworkManager.getActiveNetwork() != null) {
++                // Dropping SIP now closes the connection of a ringing or active call and breaks its media;
++                // a real loss of the network still comes through onLost()
++                Log.w("[Platform Helper] No connectivity reported but a call is in progress and a network is still there, not setting network unreachable");
++                return;
++            }
+             Log.i("[Platform Helper] No connectivity: setting network unreachable");
+             setNetworkReachable(mNativePtr, false);
+             return;
+@@ -1223,8 +1231,10 @@
+ 
+         NetworkInfo networkInfo = mNetworkManager.getActiveNetworkInfo();
+         if (networkInfo == null) {
+-            Log.e("[Platform Helper] getActiveNetworkInfo() returned null !");
+-            setNetworkReachable(mNativePtr, false);
++            // isCurrentlyConnected() said yes from the network's capabilities
++            Log.w("[Platform Helper] getActiveNetworkInfo() returned null but the network has internet, keeping it reachable");
++            mNetworkManager.updateDnsServers();
++            setNetworkReachable(mNativePtr, true);
+             return;
+         }
+ 
+diff -ru a/network/NetworkManagerAbove26.java b/network/NetworkManagerAbove26.java
+--- a/liblinphone/wrappers/java/classes/org/linphone/core/tools/network/NetworkManagerAbove26.java	2026-12-24 10:23:16.896490215 -0800
++++ b/liblinphone/wrappers/java/classes/org/linphone/core/tools/network/NetworkManagerAbove26.java	2026-12-24 10:23:36.707467123 -0800
+@@ -79,6 +79,13 @@
+             }
+ 
+             @Override
++            public void onBlockedStatusChanged(Network network, boolean blocked) {
++                // Doze and data saver block and unblock the app without onAvailable/onLost
++                Log.i("[Platform Helper] [Network Manager 26] App access to network is now " + (blocked ? "blocked" : "allowed"));
++                mHelper.updateNetworkReachability();
++            }
++
++            @Override
+             public void onLost(Network network) {
+                 Log.i("[Platform Helper] [Network Manager 26] A network has been lost");
+                 if (mNetworkAvailable != null && mNetworkAvailable.equals(network)) {
+@@ -217,6 +224,16 @@
+                     return connected;
+                 } 
+             } else {
++                // NetworkInfo is deprecated and can be null right after Doze while the network works
++                NetworkCapabilities caps = mConnectivityManager.getNetworkCapabilities(activeNetwork);
++                if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
++                    if (mWifiOnly && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
++                        Log.w("[Platform Helper] [Network Manager 26] Active network isn't WiFi and WiFi only mode is enabled, network as unavailable");
++                        return false;
++                    }
++                    Log.w("[Platform Helper] [Network Manager 26] No active network info, but its capabilities say it has internet");
++                    return true;
++                }
+                 Log.w("[Platform Helper] [Network Manager 26] Failed to get active network info, considering network as unavailable");
+                 return false;
+             }

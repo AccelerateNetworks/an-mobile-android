@@ -364,6 +364,10 @@
     <string name="settings_tunnel_mode_disabled_label">Disabled</string>
     <string name="settings_tunnel_mode_always_label">Always</string>
     <string name="settings_tunnel_mode_auto_label">Auto</string>
+    <string name="settings_tunnel_multipath_label">Keep calls up with mobile data</string>
+    <string name="settings_tunnel_multipath_off_label">Off</string>
+    <string name="settings_tunnel_multipath_standby_label">Standby</string>
+    <string name="settings_tunnel_multipath_duplicate_label">Duplicate</string>
 
     <string name="settings_advanced_title">Advanced settings</string>
     <string name="settings_advanced_print_logs_crashlytics_title">Help developers troubleshoot issues by sending logs to Crashlytics after a crash</string>

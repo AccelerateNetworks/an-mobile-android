@@ -221,6 +221,15 @@ class SettingsViewModel
     val tunnelDualHost = MutableLiveData<String>()
     val tunnelDualPort = MutableLiveData<String>()
     val tunnelModeIndex = MutableLiveData<Int>()
+
+    // an-tunnel multipath: [tunnel] an_multipath, index into these lists
+    val tunnelMultipathIndex = MutableLiveData<Int>()
+    val tunnelMultipathValues = arrayListOf("off", "standby", "duplicate")
+    val tunnelMultipathLabels = arrayListOf(
+        AppUtils.getString(R.string.settings_tunnel_multipath_off_label),
+        AppUtils.getString(R.string.settings_tunnel_multipath_standby_label),
+        AppUtils.getString(R.string.settings_tunnel_multipath_duplicate_label)
+    )
     val tunnelModeLabels = arrayListOf(
         AppUtils.getString(R.string.settings_tunnel_mode_disabled_label),
         AppUtils.getString(R.string.settings_tunnel_mode_always_label),
@@ -856,6 +865,14 @@ class SettingsViewModel
             }
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
+            val multipath = coreContext.core.config.getString("tunnel", "an_multipath", "off")
+            tunnelMultipathIndex.postValue(
+                when (multipath) {
+                    "standby", "1" -> 1
+                    "duplicate", "2" -> 2
+                    else -> 0
+                }
+            )
         } else {
             Log.w("$TAG No tunnel config found!")
             tunnelModeIndex.postValue(0)
@@ -895,7 +912,10 @@ class SettingsViewModel
                 // mirror probe at once, and with an empty server list it gives up.
                 tunnel?.addServer(config)
                 tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
-                Log.i("$TAG Tunnel configuration added into Core")
+                val multipath = tunnelMultipathValues.getOrElse(tunnelMultipathIndex.value ?: 0) { "off" }
+                core.config.setString("tunnel", "an_multipath", multipath)
+                core.config.sync()
+                Log.i("$TAG Tunnel configuration added into Core, an_multipath=$multipath")
             }
         }
     }

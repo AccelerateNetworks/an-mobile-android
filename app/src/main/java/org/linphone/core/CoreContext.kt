@@ -79,6 +79,9 @@ class CoreContext
 
     val notificationsManager = NotificationsManager(context)
 
+    // an-tunnel: second (cellular) path for calls while on Wi-Fi
+    private val tunnelMultipath = TunnelMultipath(context)
+
     val telecomManager = TelecomManager(context)
 
     @get:AnyThread
@@ -370,6 +373,7 @@ class CoreContext
             Log.i(
                 "$TAG Call [${call.remoteAddress.asStringUriOnly()}] state changed [$currentState]"
             )
+            tunnelMultipath.onCallStateChanged(core)
             when (currentState) {
                 Call.State.IncomingReceived -> {
                     if (corePreferences.doNotDisturb) {

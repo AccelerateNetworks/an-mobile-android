@@ -226,6 +226,51 @@
             app:layout_constraintBottom_toBottomOf="@id/tunnel_mode_spinner"
             app:layout_constraintEnd_toEndOf="@id/tunnel_mode_spinner"/>
 
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/settings_title_padding_style"
+            android:id="@+id/tunnel_multipath_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="20dp"
+            android:text="@string/settings_tunnel_multipath_label"
+            android:labelFor="@id/tunnel_multipath_spinner"
+            app:layout_constraintTop_toBottomOf="@id/tunnel_mode_spinner"
+            app:layout_constraintStart_toStartOf="parent"/>
+
+        <androidx.appcompat.widget.AppCompatSpinner
+            style="@style/default_text_style"
+            android:id="@+id/tunnel_multipath_spinner"
+            android:layout_width="0dp"
+            android:layout_height="50dp"
+            android:layout_marginEnd="16dp"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:textSize="14sp"
+            android:textColor="@color/gray_main2_600"
+            android:gravity="center_vertical"
+            android:overlapAnchor="false"
+            android:dropDownVerticalOffset="2dp"
+            android:spinnerMode="dropdown"
+            android:popupBackground="@drawable/shape_squircle_white_background"
+            android:background="@drawable/edit_text_background"
+            app:layout_constraintHorizontal_bias="0"
+            app:layout_constraintTop_toBottomOf="@id/tunnel_multipath_label"
+            app:layout_constraintStart_toStartOf="@id/tunnel_multipath_label"
+            app:layout_constraintEnd_toEndOf="parent" />
+
+        <ImageView
+            android:id="@+id/tunnel_multipath_caret"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="16dp"
+            android:src="@drawable/caret_down"
+            android:contentDescription="@null"
+            app:tint="?attr/color_main2_600"
+            app:layout_constraintTop_toTopOf="@id/tunnel_multipath_spinner"
+            app:layout_constraintBottom_toBottomOf="@id/tunnel_multipath_spinner"
+            app:layout_constraintEnd_toEndOf="@id/tunnel_multipath_spinner"/>
+
     </androidx.constraintlayout.widget.ConstraintLayout>
 
 </layout>

@@ -128,6 +128,15 @@ class SettingsFragment : GenericMainFragment() {
         }
     }
 
+    private val tunnelMultipathListener = object : AdapterView.OnItemSelectedListener {
+        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+            viewModel.tunnelMultipathIndex.value = position
+        }
+
+        override fun onNothingSelected(parent: AdapterView<*>?) {
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -323,6 +332,20 @@ class SettingsFragment : GenericMainFragment() {
 
         viewModel.tunnelModeIndex.observe(viewLifecycleOwner) { index ->
             binding.tunnelSettings.tunnelModeSpinner.setSelection(index)
+        }
+
+        // Tunnel multipath ("Keep calls up with mobile data")
+        val tunnelMultipathAdapter = ArrayAdapter(
+            requireContext(),
+            R.layout.drop_down_item,
+            viewModel.tunnelMultipathLabels
+        )
+        tunnelMultipathAdapter.setDropDownViewResource(R.layout.generic_dropdown_cell)
+        binding.tunnelSettings.tunnelMultipathSpinner.adapter = tunnelMultipathAdapter
+        binding.tunnelSettings.tunnelMultipathSpinner.onItemSelectedListener = tunnelMultipathListener
+
+        viewModel.tunnelMultipathIndex.observe(viewLifecycleOwner) { index ->
+            binding.tunnelSettings.tunnelMultipathSpinner.setSelection(index)
         }
 
         viewModel.doNotDisturb.observe(viewLifecycleOwner) {

@@ -151,6 +151,14 @@ android {
         }
     }
 
+    // an-tunnel multipath JNI shim (src/main/jni/antmp.c)
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
+        }
+    }
+
     applicationVariants.all {
         val variant = this
         variant.outputs

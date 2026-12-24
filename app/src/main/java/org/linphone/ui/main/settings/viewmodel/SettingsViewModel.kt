@@ -55,6 +55,10 @@ class SettingsViewModel
     constructor() : GenericViewModel() {
     companion object {
         private const val TAG = "[Settings ViewModel]"
+
+        // Our tunnel server's Auto mode probe port (an-tunnel on flexisip.prod)
+        private const val DEFAULT_TUNNEL_MIRROR_PORT = 20000
+        private const val DEFAULT_TUNNEL_MIRROR_DELAY_MS = 1000
     }
 
     val expandSecurity = MutableLiveData<Boolean>()
@@ -217,6 +221,15 @@ class SettingsViewModel
     val tunnelDualHost = MutableLiveData<String>()
     val tunnelDualPort = MutableLiveData<String>()
     val tunnelModeIndex = MutableLiveData<Int>()
+
+    // an-tunnel multipath: [tunnel] an_multipath, index into these lists
+    val tunnelMultipathIndex = MutableLiveData<Int>()
+    val tunnelMultipathValues = arrayListOf("off", "standby", "duplicate")
+    val tunnelMultipathLabels = arrayListOf(
+        AppUtils.getString(R.string.settings_tunnel_multipath_off_label),
+        AppUtils.getString(R.string.settings_tunnel_multipath_standby_label),
+        AppUtils.getString(R.string.settings_tunnel_multipath_duplicate_label)
+    )
     val tunnelModeLabels = arrayListOf(
         AppUtils.getString(R.string.settings_tunnel_mode_disabled_label),
         AppUtils.getString(R.string.settings_tunnel_mode_always_label),
@@ -853,6 +866,14 @@ class SettingsViewModel
             }
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
+            val multipath = coreContext.core.config.getString("tunnel", "an_multipath", "off")
+            tunnelMultipathIndex.postValue(
+                when (multipath) {
+                    "standby", "1" -> 1
+                    "duplicate", "2" -> 2
+                    else -> 0
+                }
+            )
         } else {
             Log.w("$TAG No tunnel config found!")
             tunnelModeIndex.postValue(0)
@@ -869,22 +890,33 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             if (core.tunnelAvailable()) {
                 val tunnel = core.tunnel
+                // Keep the Auto mode probe settings (UDP mirror port and delay) that came
+                // from provisioning: the UI does not show them, and a new TunnelConfig
+                // would reset the mirror port to 12345, where our server does not answer,
+                // so Auto mode would always use the tunnel.
+                val previous = tunnel?.servers?.firstOrNull()
                 tunnel?.cleanServers()
 
                 val config = Factory.instance().createTunnelConfig()
                 config.host = tunnelMainHost.value.orEmpty().trim()
-                config.port = tunnelMainPort.value?.toInt() ?: 0
+                config.port = tunnelMainPort.value?.toIntOrNull() ?: 0
+                config.remoteUdpMirrorPort = previous?.remoteUdpMirrorPort ?: DEFAULT_TUNNEL_MIRROR_PORT
+                config.delay = previous?.delay ?: DEFAULT_TUNNEL_MIRROR_DELAY_MS
 
                 tunnel?.isDualModeEnabled = tunnelDualMode.value == true
                 if (tunnelDualMode.value == true) {
                     config.host2 = tunnelDualHost.value.orEmpty().trim()
-                    config.port2 = tunnelDualPort.value?.toInt() ?: 0
+                    config.port2 = tunnelDualPort.value?.toIntOrNull() ?: 0
                 }
 
-                tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
-
+                // Add the server before setting the mode: switching to Auto starts the UDP
+                // mirror probe at once, and with an empty server list it gives up.
                 tunnel?.addServer(config)
-                Log.i("$TAG Tunnel configuration added into Core")
+                tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
+                val multipath = tunnelMultipathValues.getOrElse(tunnelMultipathIndex.value ?: 0) { "off" }
+                core.config.setString("tunnel", "an_multipath", multipath)
+                core.config.sync()
+                Log.i("$TAG Tunnel configuration added into Core, an_multipath=$multipath")
             }
         }
     }

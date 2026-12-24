@@ -47,7 +47,9 @@ class TunnelMultipath(context: Context) {
     private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var callback: ConnectivityManager.NetworkCallback? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var cellular: Network? = null
+    private var wifi: Network? = null
     private val releaseRunnable = Runnable { release("10 s after the last call") }
 
     // Reads the core on the core thread, then works on the main thread only.
@@ -84,7 +86,9 @@ class TunnelMultipath(context: Context) {
             Log.i("$TAG multipath is $mode but the phone is not on Wi-Fi, no second path")
             return
         }
+        wifi = active
         setNetwork(PATH_WIFI, active.networkHandle)
+        watchWifi()
 
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
@@ -121,7 +125,34 @@ class TunnelMultipath(context: Context) {
             Log.i("$TAG multipath $mode: Wi-Fi $active is path 0, requesting cellular for path 1")
         } catch (e: Exception) {
             Log.e("$TAG cannot request the cellular network: $e")
+            wifiCallback?.let { connectivityManager.unregisterNetworkCallback(it) }
+            wifiCallback = null
+            wifi = null
             setNetwork(PATH_WIFI, 0)
+        }
+    }
+
+    /* A Wi-Fi network that comes (back) during the call becomes path 0 again: the library
+     * attaches it and makes it primary once it is healthy. A lost Wi-Fi keeps its handle, the
+     * library sees the path die and carries the call on path 1. */
+    private fun watchWifi() {
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (network == wifi) return
+                Log.i("$TAG Wi-Fi network $network available (handle ${network.networkHandle}), path 0")
+                wifi = network
+                setNetwork(PATH_WIFI, network.networkHandle)
+            }
+        }
+        try {
+            connectivityManager.registerNetworkCallback(request, cb, handler)
+            wifiCallback = cb
+        } catch (e: Exception) {
+            Log.w("$TAG cannot watch Wi-Fi networks: $e")
         }
     }
 
@@ -129,6 +160,15 @@ class TunnelMultipath(context: Context) {
         val cb = callback ?: return
         callback = null
         cellular = null
+        wifi = null
+        wifiCallback?.let {
+            try {
+                connectivityManager.unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+                Log.w("$TAG unregister: $e")
+            }
+        }
+        wifiCallback = null
         try {
             connectivityManager.unregisterNetworkCallback(cb)
         } catch (e: Exception) {

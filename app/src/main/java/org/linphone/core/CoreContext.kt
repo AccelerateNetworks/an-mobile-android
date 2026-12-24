@@ -211,6 +211,13 @@ class CoreContext
 
     private val coreListener = object : CoreListenerStub() {
         @WorkerThread
+        override fun onPushNotificationReceived(core: Core, payload: String?) {
+            // Runs before the Core heals its connections for the push; with auto_net_state_mon=0 its own
+            // "assume reachable" does nothing, so the monitor has to say it
+            networkMonitor?.onPushReceived()
+        }
+
+        @WorkerThread
         override fun onDefaultAccountChanged(core: Core, account: Account?) {
             defaultAccountHasVideoConferenceFactoryUri = account?.params?.audioVideoConferenceFactoryAddress != null
 

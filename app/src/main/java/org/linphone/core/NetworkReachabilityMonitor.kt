@@ -51,6 +51,9 @@ class NetworkReachabilityMonitor(
 
         // How long the network has to stay unusable before the Core is told
         private const val DOWN_DELAY_MS = 3000L
+
+        // A high priority push lets the app use the network for a while even in Doze
+        private const val PUSH_GRACE_MS = 30000L
     }
 
     private val connectivityManager =
@@ -66,7 +69,9 @@ class NetworkReachabilityMonitor(
     private var reportedNetwork: Network? = null
 
     private var registered = false
+    private var pushGraceUntil = 0L
     private val applyDown = Runnable { apply(force = true) }
+    private val graceEnded = Runnable { apply() }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -126,12 +131,27 @@ class NetworkReachabilityMonitor(
     fun stop() {
         if (!registered) return
         handler.removeCallbacks(applyDown)
+        handler.removeCallbacks(graceEnded)
         try {
             connectivityManager.unregisterNetworkCallback(callback)
         } catch (e: IllegalArgumentException) {
             Log.w("$TAG Callback wasn't registered: $e")
         }
         registered = false
+    }
+
+    // A push arrived: Android lets the app use the network now, even if the blocked status hasn't caught up
+    @WorkerThread
+    fun onPushReceived() {
+        pushGraceUntil = android.os.SystemClock.elapsedRealtime() + PUSH_GRACE_MS
+        if (network == null) {
+            Log.w("$TAG Push received but no default network is known, leaving the Core as it is")
+            return
+        }
+        Log.i("$TAG Push received, the app may use the network for the next ${PUSH_GRACE_MS}ms")
+        handler.removeCallbacks(graceEnded)
+        handler.postDelayed(graceEnded, PUSH_GRACE_MS + 100)
+        apply()
     }
 
     // The Core was (re)started, e.g. by remote provisioning: tell it again
@@ -162,7 +182,8 @@ class NetworkReachabilityMonitor(
     }
 
     private fun usable(): Boolean {
-        if (network == null || blocked || !hasInternet(capabilities)) return false
+        val inPushGrace = android.os.SystemClock.elapsedRealtime() < pushGraceUntil
+        if (network == null || (blocked && !inPushGrace) || !hasInternet(capabilities)) return false
         if (core.isWifiOnlyEnabled && !isWifiOrEthernet(capabilities)) return false
         return true
     }

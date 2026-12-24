@@ -46,7 +46,8 @@ class TunnelMultipath(context: Context) {
 
     private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var started = false // a call set multipath up; cleared by release()
+    private var cellularCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var cellular: Network? = null
     private var wifi: Network? = null
@@ -64,11 +65,19 @@ class TunnelMultipath(context: Context) {
         handler.post { apply(active, mode, tunnelInUse, allowRoaming) }
     }
 
+    // Core teardown: drop the network requests and the handles at once.
+    fun destroy() {
+        handler.post {
+            handler.removeCallbacks(releaseRunnable)
+            release("core stopped")
+        }
+    }
+
     private fun apply(active: Boolean, mode: String, tunnelInUse: Boolean, allowRoaming: Boolean) {
         if (active) {
             handler.removeCallbacks(releaseRunnable)
-            if (callback == null) start(mode, tunnelInUse, allowRoaming)
-        } else if (callback != null) {
+            if (!started) start(mode, tunnelInUse, allowRoaming)
+        } else if (started) {
             handler.removeCallbacks(releaseRunnable)
             handler.postDelayed(releaseRunnable, RELEASE_DELAY_MS)
         }
@@ -86,22 +95,44 @@ class TunnelMultipath(context: Context) {
             Log.i("$TAG multipath is $mode but the phone is not on Wi-Fi, no second path")
             return
         }
+        started = true
         wifi = active
         setNetwork(PATH_WIFI, active.networkHandle)
         watchWifi()
+        requestCellular(mode, allowRoaming)
+        Log.i("$TAG multipath $mode: Wi-Fi $active is path 0, requesting cellular for path 1")
+    }
 
+    private fun requestCellular(mode: String, allowRoaming: Boolean) {
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
+            // The decision is made here: Android calls it right after onAvailable and whenever the
+            // capabilities change (a network can start roaming during the call).
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                usable(network, caps)
+            }
+
             override fun onAvailable(network: Network) {
-                val c = connectivityManager.getNetworkCapabilities(network)
-                val roaming = c != null && !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
+                usable(network, connectivityManager.getNetworkCapabilities(network))
+            }
+
+            private fun usable(network: Network, caps: NetworkCapabilities?) {
+                if (cellularCallback !== this) return
+                // unknown capabilities count as roaming
+                val roaming = caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
                 if (roaming && !allowRoaming) {
-                    Log.i("$TAG cellular network $network is roaming, not used")
+                    Log.i("$TAG cellular network $network is roaming (or unknown), not used: request released")
+                    if (network == cellular) {
+                        cellular = null
+                        setNetwork(PATH_CELLULAR, 0)
+                    }
+                    dropCellularRequest()
                     return
                 }
+                if (network == cellular) return
                 cellular = network
                 Log.i("$TAG cellular network $network available (handle ${network.networkHandle})")
                 setNetwork(PATH_CELLULAR, network.networkHandle)
@@ -120,21 +151,28 @@ class TunnelMultipath(context: Context) {
             }
         }
         try {
+            cellularCallback = cb
             connectivityManager.requestNetwork(request, cb, handler)
-            callback = cb
-            Log.i("$TAG multipath $mode: Wi-Fi $active is path 0, requesting cellular for path 1")
         } catch (e: Exception) {
-            Log.e("$TAG cannot request the cellular network: $e")
-            wifiCallback?.let { connectivityManager.unregisterNetworkCallback(it) }
-            wifiCallback = null
-            wifi = null
-            setNetwork(PATH_WIFI, 0)
+            cellularCallback = null
+            Log.e("$TAG cannot request the cellular network ($mode): $e")
+        }
+    }
+
+    private fun dropCellularRequest() {
+        val cb = cellularCallback ?: return
+        cellularCallback = null
+        try {
+            connectivityManager.unregisterNetworkCallback(cb)
+        } catch (e: Exception) {
+            Log.w("$TAG unregister: $e")
         }
     }
 
     /* A Wi-Fi network that comes (back) during the call becomes path 0 again: the library
-     * attaches it and makes it primary once it is healthy. A lost Wi-Fi keeps its handle, the
-     * library sees the path die and carries the call on path 1. */
+     * attaches it and makes it primary once it is healthy. A lost Wi-Fi network is unpinned
+     * (handle 0) so path 0 is not kept bound to a network that is gone; the library carries the
+     * call on path 1 meanwhile. */
     private fun watchWifi() {
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -142,25 +180,32 @@ class TunnelMultipath(context: Context) {
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                if (network == wifi) return
+                if (wifiCallback !== this || network == wifi) return
                 Log.i("$TAG Wi-Fi network $network available (handle ${network.networkHandle}), path 0")
                 wifi = network
                 setNetwork(PATH_WIFI, network.networkHandle)
             }
+
+            override fun onLost(network: Network) {
+                if (wifiCallback !== this || network != wifi) return
+                Log.i("$TAG Wi-Fi network $network lost: path 0 unpinned")
+                wifi = null
+                setNetwork(PATH_WIFI, 0)
+            }
         }
         try {
-            connectivityManager.registerNetworkCallback(request, cb, handler)
             wifiCallback = cb
+            connectivityManager.registerNetworkCallback(request, cb, handler)
         } catch (e: Exception) {
+            wifiCallback = null
             Log.w("$TAG cannot watch Wi-Fi networks: $e")
         }
     }
 
     private fun release(why: String) {
-        val cb = callback ?: return
-        callback = null
-        cellular = null
-        wifi = null
+        if (!started) return
+        started = false
+        dropCellularRequest()
         wifiCallback?.let {
             try {
                 connectivityManager.unregisterNetworkCallback(it)
@@ -169,11 +214,8 @@ class TunnelMultipath(context: Context) {
             }
         }
         wifiCallback = null
-        try {
-            connectivityManager.unregisterNetworkCallback(cb)
-        } catch (e: Exception) {
-            Log.w("$TAG unregister: $e")
-        }
+        cellular = null
+        wifi = null
         setNetwork(PATH_CELLULAR, 0)
         setNetwork(PATH_WIFI, 0)
         Log.i("$TAG cellular network released ($why)")

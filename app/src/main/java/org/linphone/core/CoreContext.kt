@@ -940,6 +940,7 @@ class CoreContext
         contactsManager.onCoreStopped(core)
         telecomManager.onCoreStopped(core)
         notificationsManager.onCoreStopped(core)
+        tunnelMultipath.destroy()
     }
 
     @WorkerThread

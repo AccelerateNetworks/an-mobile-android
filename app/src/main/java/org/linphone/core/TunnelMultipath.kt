@@ -109,22 +109,18 @@ class TunnelMultipath(context: Context) {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
-            // The decision is made here: Android calls it right after onAvailable and whenever the
-            // capabilities change (a network can start roaming during the call).
+            // The decision is made only here, never in onAvailable (getNetworkCapabilities() is racy
+            // there): Android calls this right after onAvailable and whenever the capabilities
+            // change (a network can start roaming during the call).
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 usable(network, caps)
             }
 
-            override fun onAvailable(network: Network) {
-                usable(network, connectivityManager.getNetworkCapabilities(network))
-            }
-
-            private fun usable(network: Network, caps: NetworkCapabilities?) {
+            private fun usable(network: Network, caps: NetworkCapabilities) {
                 if (cellularCallback !== this) return
-                // unknown capabilities count as roaming
-                val roaming = caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
+                val roaming = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
                 if (roaming && !allowRoaming) {
-                    Log.i("$TAG cellular network $network is roaming (or unknown), not used: request released")
+                    Log.i("$TAG cellular network $network is roaming, not used: request released")
                     if (network == cellular) {
                         cellular = null
                         setNetwork(PATH_CELLULAR, 0)

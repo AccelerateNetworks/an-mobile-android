@@ -134,6 +134,16 @@ class NetworkReachabilityMonitor(
         registered = false
     }
 
+    // The Core was (re)started, e.g. by remote provisioning: tell it again
+    @WorkerThread
+    fun onCoreOn() {
+        if (!registered) return
+        Log.i("$TAG Core is on, telling it the network state again")
+        reportedReachable = null
+        reportedNetwork = null
+        apply(force = true)
+    }
+
     // Call after a setting that changes the answer (WiFi only)
     @WorkerThread
     fun refresh() {

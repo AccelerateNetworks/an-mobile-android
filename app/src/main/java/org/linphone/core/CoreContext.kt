@@ -274,6 +274,8 @@ class CoreContext
                 // Wait for GlobalState.ON as some settings modification won't be saved
                 // in RC file if Core isn't ON
                 onCoreStarted()
+                // Remote provisioning restarts the Core, which forgets what it was told
+                networkMonitor?.onCoreOn()
             } else if (state == GlobalState.Shutdown) {
                 onCoreStopped()
             }
@@ -736,8 +738,9 @@ class CoreContext
         coreThread = Handler(looper)
 
         val ownNetworkMonitor = corePreferences.config.getBool("app", "own_network_monitor", true)
-        // The Core reads it again after remote provisioning, so it stays in the config. A build without the
-        // monitor would then run with the network always reachable, missing changes, until this is set back to 1.
+        // Kept in the user config (the Core reads it again after remote provisioning); it must not be in
+        // linphonerc_factory, whose values replace the user config's on every read. Older builds have
+        // auto_net_state_mon=1 there, so going back to one restores the SDK monitor.
         corePreferences.config.setInt("sip", "auto_net_state_mon", if (ownNetworkMonitor) 0 else 1)
 
         core = Factory.instance().createCoreWithConfig(corePreferences.config, context)

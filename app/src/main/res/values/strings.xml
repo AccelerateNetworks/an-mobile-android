@@ -30,7 +30,7 @@
 
     <string name="help_about_open_source_licenses_title" translatable="false">GNU General Public License v3.0</string>
     <string name="help_about_open_source_licenses_subtitle" translatable="false">© Belledonne Communications 2010-2025</string>
-    <string name="help_advanced_send_debug_logs_email_address" translatable="false">linphone-android@belledonne-communications.com</string>
+    <string name="help_advanced_send_debug_logs_email_address" translatable="false">feedback@acceleratenetworks.com</string>
 
     <string name="website_contact_url" translatable="false">https://linphone.org/contact</string>
     <string name="website_download_url" translatable="false">https://linphone.org/linphone-softphone</string>

@@ -868,15 +868,6 @@ class CoreContext
                 core.logCollectionUploadServerUrl = "https://files.linphone.org/http-file-transfer-server/hft.php"
             }
 
-            // AN: check for updates against our server, as iOS does, never against stock Linphone
-            // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
-            val updateServerUrl = corePreferences.checkForUpdateServerUrl
-            val migratedUpdateUrl = org.linphone.utils.UpdateCheckUrlMigration.migrateIfLegacy(updateServerUrl)
-            if (migratedUpdateUrl != null) {
-                Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
-                corePreferences.checkForUpdateServerUrl = migratedUpdateUrl
-            }
-
             corePreferences.linphoneConfigurationVersion = currentVersion
             Log.w(
                 "$TAG Core configuration updated to version [${corePreferences.linphoneConfigurationVersion}]"
@@ -899,6 +890,27 @@ class CoreContext
             Log.i(
                 "$TAG Seeded default mic_gain_db=[${org.linphone.utils.AudioGainConfig.DEFAULT_MIC_GAIN_DB}] dB"
             )
+        }
+
+        // Clear legacy Belledonne server defaults without touching custom provisioned/MDM values (iOS #8 / #29)
+        val currentUpdateUrl = corePreferences.checkForUpdateServerUrl
+        val migratedUpdateUrlAlways = org.linphone.utils.UpdateCheckUrlMigration.migrateIfLegacy(currentUpdateUrl)
+        if (migratedUpdateUrlAlways != null) {
+            Log.i("$TAG Replacing legacy update check server [$currentUpdateUrl] with Accelerate Networks server")
+            corePreferences.checkForUpdateServerUrl = migratedUpdateUrlAlways
+        }
+        if (org.linphone.utils.UpdateCheckUrlMigration.clearLegacyBelledonneServerDefaults(
+                getString = { section, key -> core.config.getString(section, key, "") },
+                setString = { section, key, value -> core.config.setString(section, key, value) }
+            )
+        ) {
+            Log.i("$TAG Cleared legacy Belledonne server defaults (rls_uri / account_creator / contacts_filter)")
+        }
+        for (friendList in core.friendsLists) {
+            if (friendList.rlsAddress?.domain?.equals("sip.linphone.org", ignoreCase = true) == true) {
+                Log.i("$TAG Removing legacy Belledonne RLS URI from friend list [${friendList.displayName}]")
+                friendList.rlsAddress = null
+            }
         }
 
         for (account in core.accountList) {

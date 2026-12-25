@@ -78,6 +78,13 @@ class HistoryApi(val url: String, private val token: String) {
         return out
     }
 
+    /** A fresh signed download URL for the picture of text [id] (the one stored at import lasts a day). */
+    @WorkerThread
+    fun mediaUrl(id: String): String? {
+        val url = get("action=media_url&id=" + URLEncoder.encode(id, "UTF-8")).optString("url")
+        return if (url.startsWith("https://") || (BuildConfig.DEBUG && url.startsWith("http://"))) url else null
+    }
+
     private fun query(q: String): String = url + (if (url.contains("?")) "&" else "?") + q
 
     private fun get(q: String): JSONObject {

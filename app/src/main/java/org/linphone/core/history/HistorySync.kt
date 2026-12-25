@@ -27,6 +27,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+import org.linphone.BuildConfig
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.Account
 import org.linphone.core.Address
@@ -353,31 +354,73 @@ class HistorySync(context: Context) {
         var group = 0
         var media = 0
         val rooms = HashMap<String, ChatRoom?>()
+        val groupRooms = HashMap<String, ChatRoom?>()
+        val domain = local.domain.orEmpty()
         for (item in texts.sortedBy { it.optLong("time") }) {
             val id = item.optString("id")
-            if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
-                group++
-                continue
-            }
+            val incoming = item.optString("direction") == "in"
+            val time = item.optLong("time")
             val text = if (item.isNull("text")) "" else item.optString("text")
-            if (text.isBlank()) {
+            // pictures: a file transfer content with the PBX's signed URL, downloaded only when tapped
+            val mediaJson = item.optJSONObject("media")
+            val mediaUrl = mediaJson?.optString("url").orEmpty()
+            val isMedia = mediaUrl.startsWith("https://") || (BuildConfig.DEBUG && mediaUrl.startsWith("http://"))
+            if (text.isBlank() && !isMedia) {
                 media++
                 continue
             }
-            val number = item.optString("remote_e164").ifEmpty { item.optString("remote_number") }.trim()
-            val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
-            if (id.isEmpty() || base == null) {
+            if (id.isEmpty()) {
                 invalid++
                 continue
             }
-            val peer = LinphoneUtils.getChatPeerAddress(base, account, quiet = true)
-            val key = peer.asStringUriOnly()
-            val room = if (rooms.containsKey(key)) rooms[key] else oneToOneRoom(core, account, peer).also { rooms[key] = it }
+            val room: ChatRoom?
+            var sender: Address? = null
+            if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
+                // only into the bridged group room live group messages use; none (no conference server) = skip
+                val roomAddress = if (item.isNull("group_room")) "" else item.optString("group_room")
+                if (roomAddress.isEmpty() || account.params.conferenceFactoryAddress == null) {
+                    group++
+                    continue
+                }
+                room = if (groupRooms.containsKey(roomAddress)) {
+                    groupRooms[roomAddress]
+                } else {
+                    groupRoom(core, account, domain, roomAddress, item).also { groupRooms[roomAddress] = it }
+                }
+                if (incoming) {
+                    val from = item.optString("remote_number").filter { it.isDigit() }
+                    sender = if (from.isEmpty()) null else core.interpretUrl("sip:$from@$domain", false)
+                }
+            } else {
+                val number = item.optString("remote_e164").ifEmpty { item.optString("remote_number") }.trim()
+                val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
+                if (base == null) {
+                    invalid++
+                    continue
+                }
+                val peer = LinphoneUtils.getChatPeerAddress(base, account, quiet = true)
+                val key = peer.asStringUriOnly()
+                room = if (rooms.containsKey(key)) rooms[key] else oneToOneRoom(core, account, peer).also { rooms[key] = it }
+            }
             if (room == null) {
                 invalid++
                 continue
             }
-            val message = room.importMessage(text, item.optString("direction") == "in", item.optLong("time"), id, TEXT_MATCH_WINDOW)
+            val message = if (isMedia) {
+                room.importFileMessage(
+                    sender,
+                    mediaUrl,
+                    mediaJson?.optString("name").orEmpty().ifEmpty { "picture" },
+                    mediaJson?.optString("content_type")?.takeIf { it.isNotEmpty() },
+                    mediaJson?.optInt("size") ?: 0,
+                    incoming,
+                    time,
+                    id,
+                    TEXT_MATCH_WINDOW
+                )
+            } else {
+                room.importMessageFrom(sender, text, incoming, time, id, TEXT_MATCH_WINDOW)
+            }
             if (message != null) importedTexts++ else duplicateTexts++
         }
 
@@ -415,6 +458,36 @@ class HistorySync(context: Context) {
         "declined" -> if (incoming) Call.Status.Declined else Call.Status.Aborted
         "busy", "failed", "cancelled" -> if (incoming) Call.Status.Missed else Call.Status.Aborted
         else -> if (incoming) Call.Status.Missed else Call.Status.Aborted // missed, no-answer, voicemail
+    }
+
+    /**
+     * The group chat room of a bridged webtexting group: the one this device already has (its main
+     * conf-id or one the bridge maps to the same group), else stored by the SDK without contacting the
+     * conference server; the room then syncs with the server like any stored room.
+     */
+    @WorkerThread
+    private fun groupRoom(core: Core, account: Account, domain: String, roomAddress: String, item: JSONObject): ChatRoom? {
+        val confIdOf = Regex(";conf-id=([^;>]+)")
+        val confIds = HashSet<String>()
+        confIdOf.find(roomAddress)?.let { confIds.add(it.groupValues[1]) }
+        item.optJSONArray("group_room_aliases")?.let { a ->
+            for (i in 0 until a.length()) confIdOf.find(a.optString(i))?.let { confIds.add(it.groupValues[1]) }
+        }
+        core.chatRooms.firstOrNull { r ->
+            r.account == account && confIdOf.find(r.peerAddress.asStringUriOnly())?.groupValues?.get(1) in confIds
+        }?.let { return it }
+        val address = core.interpretUrl(roomAddress, false) ?: return null
+        val participants = ArrayList<Address>()
+        val members = item.optJSONArray("members")
+        if (members != null) {
+            for (i in 0 until members.length()) {
+                val n = members.optString(i).filter { it.isDigit() }
+                if (n.isNotEmpty()) core.interpretUrl("sip:$n@$domain", false)?.let { participants.add(it) }
+            }
+        }
+        val name = if (item.isNull("group_name")) "" else item.optString("group_name").trim()
+        val subject = name.ifEmpty { participants.joinToString(", ") { it.username.orEmpty() }.take(120) }
+        return core.importGroupChatRoom(account, address, subject, participants.toTypedArray())
     }
 
     /**

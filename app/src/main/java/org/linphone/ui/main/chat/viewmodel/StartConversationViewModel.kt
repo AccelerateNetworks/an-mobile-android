@@ -40,6 +40,7 @@ class StartConversationViewModel
     constructor() : AddressSelectionViewModel() {
     companion object {
         private const val TAG = "[Start Conversation ViewModel]"
+        private const val CREATION_TIMEOUT_MS = 30_000L
     }
 
     val hideGroupChatButton = MutableLiveData<Boolean>()
@@ -66,15 +67,47 @@ class StartConversationViewModel
             if (state == ChatRoom.State.Created) {
                 Log.i("$TAG Conversation [$id] successfully created")
                 chatRoom.removeListener(this)
+                if (pendingChatRoom == chatRoom) pendingChatRoom = null
                 operationInProgress.postValue(false)
                 chatRoomCreatedEvent.postValue(Event(LinphoneUtils.getConversationId(chatRoom)))
-            } else if (state == ChatRoom.State.CreationFailed) {
-                Log.e("$TAG Conversation [$id] creation has failed!")
-                chatRoom.removeListener(this)
-                operationInProgress.postValue(false)
-                showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
+            } else if (state == ChatRoom.State.CreationFailed ||
+                state == ChatRoom.State.Terminated ||
+                state == ChatRoom.State.TerminationFailed ||
+                state == ChatRoom.State.Deleted
+            ) {
+                // The server can refuse the new room and the SDK then goes straight from
+                // CreationPending to Deleted without CreationFailed: stop waiting on any end state
+                Log.e("$TAG Conversation [$id] creation has failed (state [$state])!")
+                failCreation(chatRoom)
             }
         }
+    }
+
+    // Set while a group creation is waiting for the server; cleared once it ends either way
+    private var pendingChatRoom: ChatRoom? = null
+
+    @WorkerThread
+    private fun waitForCreation(chatRoom: ChatRoom) {
+        chatRoom.addListener(chatRoomListener)
+        pendingChatRoom = chatRoom
+        // Never leave the "operation in progress" overlay up forever if the server stops
+        // answering: give up after a while and tell the user
+        coreContext.postOnCoreThreadDelayed({
+            if (pendingChatRoom == chatRoom && chatRoom.state != ChatRoom.State.Created) {
+                Log.e(
+                    "$TAG Conversation [${chatRoom.subjectUtf8}] still not created after ${CREATION_TIMEOUT_MS / 1000}s (state [${chatRoom.state}]), giving up"
+                )
+                failCreation(chatRoom)
+            }
+        }, CREATION_TIMEOUT_MS)
+    }
+
+    @WorkerThread
+    private fun failCreation(chatRoom: ChatRoom) {
+        chatRoom.removeListener(chatRoomListener)
+        if (pendingChatRoom == chatRoom) pendingChatRoom = null
+        operationInProgress.postValue(false)
+        showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
     }
 
     init {
@@ -139,7 +172,7 @@ class StartConversationViewModel
                         Log.i(
                             "$TAG Conversation [$groupChatRoomSubject] isn't in Created state yet, wait for it"
                         )
-                        chatRoom.addListener(chatRoomListener)
+                        waitForCreation(chatRoom)
                     }
                 } else {
                     val id = LinphoneUtils.getConversationId(chatRoom)
@@ -196,7 +229,7 @@ class StartConversationViewModel
                         chatRoomCreatedEvent.postValue(Event(LinphoneUtils.getConversationId(chatRoom)))
                     } else {
                         Log.i("$TAG Conversation isn't in Created state yet (state is [$state]), wait for it")
-                        chatRoom.addListener(chatRoomListener)
+                        waitForCreation(chatRoom)
                     }
                 } else {
                     val id = LinphoneUtils.getConversationId(chatRoom)

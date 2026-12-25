@@ -379,7 +379,7 @@ class HistorySync(context: Context) {
         for (item in calls) {
             val id = item.optString("id")
             val incoming = item.optString("direction") == "in"
-            val remote = callPeer(account, item.optString("remote_number"), item.optString("remote_name"), incoming)
+            val remote = callPeer(account, item.str("remote_number"), item.str("remote_name"), incoming)
             if (id.isEmpty() || remote == null) {
                 invalid++
                 continue
@@ -472,7 +472,7 @@ class HistorySync(context: Context) {
                     sender = if (from.isEmpty()) null else core.interpretUrl("sip:$from@$domain", false)
                 }
             } else {
-                val number = item.optString("remote_e164").ifEmpty { item.optString("remote_number") }.trim()
+                val number = item.str("remote_e164").ifEmpty { item.str("remote_number") }.trim()
                 val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
                 if (base == null) {
                     invalid++
@@ -518,6 +518,9 @@ class HistorySync(context: Context) {
         core.config.sync()
         return Result(importedCalls, importedTexts, duplicateCalls, duplicateTexts, group, media, invalid)
     }
+
+    /** JSON string field, "" when missing or null (optString turns a JSON null into the text "null"). */
+    private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
 
     /**
      * Same address as the live call log of this call: outgoing calls are logged with what the app

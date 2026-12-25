@@ -41,6 +41,10 @@ class ImageUtils {
     companion object {
         private const val TAG = "[Image Utils]"
 
+        // generated initials avatars by file name: list rows bind them on the main thread, a file check each time
+        // was disk access on every bind while scrolling
+        private val generatedAvatars = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         @AnyThread
         fun generatedAvatarIfNeededAndReturnPath(context: Context, initials: String): String {
             if (initials.isEmpty()) {
@@ -51,9 +55,13 @@ class ImageUtils {
             val darkMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             val suffix = if (darkMode) "_dark" else "_light"
 
-            val generatedAvatarPath = FileUtils.getFileStorageCacheDir("$initials$suffix.png", overrideExisting = true)
+            val fileName = "$initials$suffix.png"
+            generatedAvatars[fileName]?.let { return it }
+
+            val generatedAvatarPath = FileUtils.getFileStorageCacheDir(fileName, overrideExisting = true)
             if (generatedAvatarPath.exists()) {
                 val path = generatedAvatarPath.absolutePath
+                generatedAvatars[fileName] = path
                 return path
             }
 
@@ -64,6 +72,7 @@ class ImageUtils {
 
             val bitmap = builder.buildBitmap(false)
             val path = FileUtils.storeBitmap(bitmap, generatedAvatarPath)
+            if (path.isNotEmpty()) generatedAvatars[fileName] = path
             return path
         }
 

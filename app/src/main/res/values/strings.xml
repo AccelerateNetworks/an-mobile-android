@@ -562,6 +562,10 @@
     <string name="contact_presence_status_was_online_yesterday_at">Online yesterday at %s</string>
     <string name="contact_presence_status_away">Away</string>
     <string name="contact_presence_status_do_not_disturb">Do not disturb</string>
+    <string name="contact_presence_status_ringing">Ringing</string>
+    <string name="contact_presence_status_on_a_call">On a call</string>
+    <string name="contact_pick_up_action">Pick up</string>
+    <string name="contact_pick_up_action_named">Pick up call ringing on %s</string>
     <string name="contact_call_action">Call</string>
     <string name="contact_message_action">Message</string>
     <string name="contact_video_call_action">Video Call</string>

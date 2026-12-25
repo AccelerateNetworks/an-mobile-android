@@ -32,6 +32,7 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.ConsolidatedPresence
 import org.linphone.core.Friend
 import org.linphone.core.FriendListenerStub
+import org.linphone.core.PresenceActivity
 import org.linphone.core.SecurityLevel
 import org.linphone.core.tools.Log
 import org.linphone.utils.AppUtils
@@ -60,6 +61,10 @@ class ContactAvatarModel
 
     val lastPresenceInfo = MutableLiveData<String>()
 
+    // PBX extension state from FreeSWITCH presence: it sends basic=open with activity on-the-phone
+    // and a note "Ring <number>" while ringing, "Talk <number>" / "Call <number>" on a call.
+    val pbxRinging = MutableLiveData<Boolean>()
+
     val name = MutableLiveData<String>()
 
     var sortingName: String? = null
@@ -85,6 +90,9 @@ class ContactAvatarModel
 
         update(address)
         refreshSortingName()
+        if (friend.addresses.isNotEmpty()) {
+            coreContext.contactsManager.addPbxStatusWatcher(this)
+        }
     }
 
     @AnyThread
@@ -116,6 +124,7 @@ class ContactAvatarModel
     fun destroy() {
         if (friend.addresses.isNotEmpty()) {
             friend.removeListener(friendListener)
+            coreContext.contactsManager.removePbxStatusWatcher(this)
         }
     }
 
@@ -216,64 +225,105 @@ class ContactAvatarModel
 
     @WorkerThread
     private fun computePresence(address: Address? = null) {
-        val presence = if (address == null) {
+        var presence = if (address == null) {
             friend.consolidatedPresence
         } else {
             friend.getPresenceModelForUriOrTel(address.asStringUriOnly())?.consolidatedPresence ?: friend.consolidatedPresence
         }
+        val pbxState = if (presence == ConsolidatedPresence.Busy) pbxCallState(address) else null
+        // Status from the directory feed (fetched on foreground): FusionPBX DND, and "registered" because FreeSWITCH
+        // presence only sees registrations on the SIP profile the subscription reached and calls other phones
+        // "Unregistered"
+        val extension = pbxExtension()
+        val dnd = pbxState == null && extension != null && coreContext.contactsManager.isPbxDnd(extension)
+        val registeredElsewhere = pbxState == null && !dnd && extension != null &&
+            presence == ConsolidatedPresence.Offline && coreContext.contactsManager.isPbxRegistered(extension)
+        if (dnd) {
+            presence = ConsolidatedPresence.DoNotDisturb
+        } else if (registeredElsewhere) {
+            presence = ConsolidatedPresence.Online
+        }
         Log.d("$TAG Friend [${friend.name}] presence status is [$presence]")
         presenceStatus.postValue(presence)
 
-        val presenceString = when (presence) {
-            ConsolidatedPresence.Online -> {
-                AppUtils.getString(R.string.contact_presence_status_online)
-            }
-            ConsolidatedPresence.Busy -> {
-                val timestamp = friend.presenceModel?.latestActivityTimestamp ?: -1L
-                if (timestamp != -1L) {
-                    when {
-                        TimestampUtils.isToday(timestamp) -> {
-                            val time = TimestampUtils.timeToString(
-                                timestamp,
-                                timestampInSecs = true
-                            )
-                            AppUtils.getFormattedString(
-                                R.string.contact_presence_status_was_online_today_at,
-                                time
-                            )
-                        }
-                        TimestampUtils.isYesterday(timestamp) -> {
-                            val time = TimestampUtils.timeToString(
-                                timestamp,
-                                timestampInSecs = true
-                            )
-                            AppUtils.getFormattedString(
-                                R.string.contact_presence_status_was_online_yesterday_at,
-                                time
-                            )
-                        }
-                        else -> {
-                            val date = TimestampUtils.toString(
-                                timestamp,
-                                onlyDate = true,
-                                shortDate = false,
-                                hideYear = true
-                            )
-                            AppUtils.getFormattedString(
-                                R.string.contact_presence_status_was_online_on,
-                                date
-                            )
-                        }
-                    }
-                } else {
-                    AppUtils.getString(R.string.contact_presence_status_away)
+        val presenceString = when {
+            pbxState == "ring" -> AppUtils.getString(R.string.contact_presence_status_ringing)
+            pbxState != null -> AppUtils.getString(R.string.contact_presence_status_on_a_call)
+            else -> when (presence) {
+                ConsolidatedPresence.Online -> {
+                    AppUtils.getString(R.string.contact_presence_status_online)
                 }
+                ConsolidatedPresence.Busy -> {
+                    val timestamp = friend.presenceModel?.latestActivityTimestamp ?: -1L
+                    if (timestamp != -1L) {
+                        when {
+                            TimestampUtils.isToday(timestamp) -> {
+                                val time = TimestampUtils.timeToString(
+                                    timestamp,
+                                    timestampInSecs = true
+                                )
+                                AppUtils.getFormattedString(
+                                    R.string.contact_presence_status_was_online_today_at,
+                                    time
+                                )
+                            }
+                            TimestampUtils.isYesterday(timestamp) -> {
+                                val time = TimestampUtils.timeToString(
+                                    timestamp,
+                                    timestampInSecs = true
+                                )
+                                AppUtils.getFormattedString(
+                                    R.string.contact_presence_status_was_online_yesterday_at,
+                                    time
+                                )
+                            }
+                            else -> {
+                                val date = TimestampUtils.toString(
+                                    timestamp,
+                                    onlyDate = true,
+                                    shortDate = false,
+                                    hideYear = true
+                                )
+                                AppUtils.getFormattedString(
+                                    R.string.contact_presence_status_was_online_on,
+                                    date
+                                )
+                            }
+                        }
+                    } else {
+                        AppUtils.getString(R.string.contact_presence_status_away)
+                    }
+                }
+                ConsolidatedPresence.DoNotDisturb -> {
+                    AppUtils.getString(R.string.contact_presence_status_do_not_disturb)
+                }
+                else -> ""
             }
-            ConsolidatedPresence.DoNotDisturb -> {
-                AppUtils.getString(R.string.contact_presence_status_do_not_disturb)
-            }
-            else -> ""
         }
         lastPresenceInfo.postValue(presenceString)
+        pbxRinging.postValue(pbxState == "ring")
+    }
+
+    @WorkerThread
+    fun refreshPbxStatus() {
+        computePresence()
+    }
+
+    // The extension number when this friend has a SIP address on the default account's domain
+    @WorkerThread
+    fun pbxExtension(): String? {
+        val domain = coreContext.core.defaultAccount?.params?.domain ?: return null
+        return friend.addresses.firstOrNull { it.domain == domain }?.username
+    }
+
+    // "ring", "call" or null (not a PBX on-the-phone state)
+    @WorkerThread
+    private fun pbxCallState(address: Address?): String? {
+        val model = (if (address == null) null else friend.getPresenceModelForUriOrTel(address.asStringUriOnly()))
+            ?: friend.presenceModel ?: return null
+        val note = model.getNote(null)?.content.orEmpty().trim()
+        if (note.startsWith("Ring", ignoreCase = true)) return "ring"
+        if (model.activity?.type == PresenceActivity.Type.OnThePhone) return "call"
+        return null
     }
 }

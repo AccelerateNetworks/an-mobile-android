@@ -92,6 +92,10 @@ class ContactViewModel
 
     val isReadOnly = MutableLiveData<Boolean>()
 
+    // Directory (provisioned VCard4 list) contacts are read-only but can still be starred: the star is kept in
+    // [app] directory_favourites and applied again after each directory sync
+    val canFavourite = MutableLiveData<Boolean>()
+
     val isNative = MutableLiveData<Boolean>()
 
     val chatDisabled = MutableLiveData<Boolean>()
@@ -244,6 +248,7 @@ class ContactViewModel
     init {
         isStored.value = false
         isReadOnly.value = false
+        canFavourite.value = false
         isNative.value = false
 
         expandNumbersAndAddresses.value = true
@@ -317,11 +322,16 @@ class ContactViewModel
 
     @WorkerThread
     fun refreshContactInfo() {
-        isFavourite.postValue(friend.starred)
+        isFavourite.postValue(friend.starred || coreContext.contactsManager.isDirectoryFavourite(friend))
         // Do not show edit contact button for contacts not stored in a FriendList or
         // if they are in a temporary one (for example if they are from a remote directory such as LDAP or CardDAV)
         isStored.postValue(!coreContext.contactsManager.isContactTemporary(friend))
         isReadOnly.postValue(friend.isReadOnly)
+        val stored = !coreContext.contactsManager.isContactTemporary(friend)
+        Log.i("$TAG Contact [${friend.name}] stored=$stored readOnly=${friend.isReadOnly} list=${friend.friendList?.type}")
+        canFavourite.postValue(
+            (stored && !friend.isReadOnly) || coreContext.contactsManager.directoryFriendFor(friend) != null
+        )
         isNative.postValue(!friend.nativeUri.isNullOrEmpty())
 
         contact.value?.destroy()
@@ -421,16 +431,18 @@ class ContactViewModel
     @UiThread
     fun toggleFavourite() {
         coreContext.postOnCoreThread {
-            val favourite = friend.starred
+            val favourite = isFavourite.value == true
             Log.i(
                 "$TAG Flagging contact [${friend.name}] as ${if (favourite) "no longer favourite" else "favourite"}"
             )
 
-            friend.edit()
-            friend.starred = !favourite
-            friend.done()
+            if (!coreContext.contactsManager.setDirectoryFavourite(friend, !favourite)) {
+                friend.edit()
+                friend.starred = !favourite
+                friend.done()
+            }
 
-            isFavourite.postValue(friend.starred)
+            isFavourite.postValue(!favourite)
             coreContext.contactsManager.notifyContactsListChanged()
         }
     }
@@ -452,6 +464,18 @@ class ContactViewModel
                 )
                 showNumberOrAddressPickerDialogEvent.postValue(Event(true))
             }
+        }
+    }
+
+    // Picks up the call ringing on this directory extension (FusionPBX intercept-ext: dial **<extension>)
+    @UiThread
+    fun pickUp() {
+        coreContext.postOnCoreThread { core ->
+            val extension = contact.value?.pbxExtension() ?: return@postOnCoreThread
+            val domain = core.defaultAccount?.params?.domain ?: return@postOnCoreThread
+            val address = core.interpretUrl("sip:**$extension@$domain", false) ?: return@postOnCoreThread
+            Log.i("$TAG Picking up the call ringing on extension [$extension]")
+            coreContext.startAudioCall(address)
         }
     }
 

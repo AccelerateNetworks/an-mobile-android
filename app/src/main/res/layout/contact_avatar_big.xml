@@ -48,7 +48,7 @@
             android:layout_marginEnd="@dimen/avatar_presence_badge_big_end_margin"
             android:background="@drawable/led_background"
             android:padding="@dimen/avatar_presence_badge_big_padding"
-            android:contentDescription="@{model.presenceStatus == ConsolidatedPresence.Online ? @string/content_description_contact_online : @string/content_description_contact_away}"
+            android:contentDescription="@{model.presenceStatus == ConsolidatedPresence.Online ? @string/contact_presence_status_online : (model.presenceStatus == ConsolidatedPresence.DoNotDisturb ? @string/contact_presence_status_do_not_disturb : @string/content_description_contact_away)}"
             app:presenceIcon="@{model.presenceStatus}"
             app:hidePresence="@{hidePresence}"
             app:layout_constraintEnd_toEndOf="@id/avatar"

@@ -270,6 +270,26 @@
                     </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/primary_button_label_style"
+                        android:id="@+id/pick_up"
+                        android:onClick="@{() -> viewModel.pickUp()}"
+                        android:visibility="@{viewModel.contact.pbxRinging ? View.VISIBLE : View.GONE, default=gone}"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:layout_marginTop="12dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:gravity="center"
+                        android:background="@drawable/primary_button_background"
+                        android:text="@{@string/contact_pick_up_action_named(viewModel.contact.name), default=@string/contact_pick_up_action}"
+                        app:layout_constraintWidth_max="@dimen/section_max_width"
+                        app:layout_constraintTop_toBottomOf="@id/call_actions"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
                         style="@style/section_header_style"
                         android:id="@+id/numbers_and_addresses_label"
                         android:onClick="@{() -> viewModel.toggleNumbersAndAddressesExpand()}"
@@ -287,7 +307,7 @@
                         app:layout_constraintWidth_max="@dimen/section_max_width"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/call_actions"/>
+                        app:layout_constraintTop_toBottomOf="@id/pick_up"/>
 
                     <LinearLayout
                         android:id="@+id/numbers_and_addresses"
@@ -632,8 +652,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
-                        android:background="@drawable/action_background_middle"
-                        android:visibility="@{viewModel.isStored &amp;&amp; !viewModel.isReadOnly ? View.VISIBLE : View.GONE}"
+                        android:background="@{viewModel.isReadOnly ? @drawable/action_background_top : @drawable/action_background_middle, default=@drawable/action_background_middle}"
+                        android:visibility="@{viewModel.canFavourite ? View.VISIBLE : View.GONE}"
                         android:text="@{viewModel.isFavourite ? @string/contact_details_remove_from_favourites : @string/contact_details_add_to_favourites, default=@string/contact_details_add_to_favourites}"
                         android:drawableStart="@{viewModel.isFavourite ? @drawable/heart_fill : @drawable/heart, default=@drawable/heart_fill}"
                         android:drawableTint="@{viewModel.isFavourite ? @color/danger_500 : @color/main2_500, default=@color/danger_500}"
@@ -650,7 +670,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
-                        android:background="@{viewModel.isStored &amp;&amp; !viewModel.isReadOnly ? (viewModel.isNative ? @drawable/action_background_bottom : @drawable/action_background_middle) : @drawable/action_background_full, default=@drawable/action_background_middle}"
+                        android:background="@{viewModel.isStored &amp;&amp; !viewModel.isReadOnly ? (viewModel.isNative ? @drawable/action_background_bottom : @drawable/action_background_middle) : (viewModel.canFavourite ? @drawable/action_background_bottom : @drawable/action_background_full), default=@drawable/action_background_middle}"
                         android:text="@string/contact_details_share"
                         android:drawableStart="@drawable/share_network"
                         app:layout_constraintWidth_max="@dimen/section_max_width"

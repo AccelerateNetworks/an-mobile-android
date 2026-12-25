@@ -283,7 +283,7 @@
                         android:paddingBottom="12dp"
                         android:gravity="center"
                         android:background="@drawable/primary_button_background"
-                        android:text="@string/contact_pick_up_action"
+                        android:text="@{@string/contact_pick_up_action_named(viewModel.contact.name), default=@string/contact_pick_up_action}"
                         app:layout_constraintWidth_max="@dimen/section_max_width"
                         app:layout_constraintTop_toBottomOf="@id/call_actions"
                         app:layout_constraintStart_toStartOf="parent"

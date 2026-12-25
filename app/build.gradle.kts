@@ -133,7 +133,7 @@ android {
         applicationId = packageName
         minSdk = 28 // Android 9 (Pie)
         targetSdk = 37 // Android 17 (Cinnamon Bun)
-        versionCode = 60020012 // 6.002.0012 (AN scheme, above upstream 602011)
+        versionCode = 60020013 // 6.002.0013 (AN scheme, above upstream 602011)
         versionName = "6.2.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -22,6 +22,9 @@ package org.linphone.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.Factory
 import org.linphone.core.tools.Log
@@ -32,13 +35,43 @@ import org.linphone.core.tools.Log
  *     [--es account sip:101@example.org] [--es url http://10.0.2.2:8790/api.php?d=..&e=..&u=..] \
  *     [--es token <64 hex>] [--ei days 30] [--ez reset_cursors true] [--ez sync true]
  *     [--es proxy sip:10.0.2.2:5099;transport=udp] [--es factory sip:conference-factory@example.org]
+ *     [--ei probe <seconds>]
  * account adds a test account with registration off (never registers anywhere); url/token/days
  * are written to [app] history_api_url/history_api_token/history_sync_days; reset_cursors makes the
- * next sync fetch the last days again (to check the import skips what is already stored); sync runs a sync now.
+ * next sync fetch the last days again (to check the import skips what is already stored); sync runs a sync now;
+ * probe measures for that many seconds how long work posted to the core thread waits (every 100 ms) and logs
+ * the longest wait and how many waited over 250 ms ("[History Debug] Core thread probe").
  */
 class HistoryDebugReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "[History Debug]"
+    }
+
+    private fun probeCoreThread(seconds: Int) {
+        Thread({
+            val end = SystemClock.elapsedRealtime() + seconds * 1000L
+            var max = 0L
+            var over = 0
+            var samples = 0
+            while (SystemClock.elapsedRealtime() < end) {
+                val posted = SystemClock.elapsedRealtime()
+                val latch = CountDownLatch(1)
+                var waited = 0L
+                coreContext.postOnCoreThread {
+                    waited = SystemClock.elapsedRealtime() - posted
+                    latch.countDown()
+                }
+                if (!latch.await(120, TimeUnit.SECONDS)) waited = SystemClock.elapsedRealtime() - posted
+                samples++
+                if (waited > max) max = waited
+                if (waited > 250) {
+                    over++
+                    Log.w("$TAG Core thread probe: waited [$waited] ms")
+                }
+                Thread.sleep(100)
+            }
+            Log.i("$TAG Core thread probe: [$samples] samples, longest wait [$max] ms, [$over] over 250 ms")
+        }, "Core probe").start()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,6 +83,8 @@ class HistoryDebugReceiver : BroadcastReceiver() {
         val resetCursors = intent.getBooleanExtra("reset_cursors", false)
         val proxy = intent.getStringExtra("proxy")
         val factory = intent.getStringExtra("factory")
+        val probe = intent.getIntExtra("probe", 0)
+        if (probe > 0) probeCoreThread(probe)
         coreContext.postOnCoreThread { core ->
             if (!account.isNullOrEmpty() && core.accountList.none { it.params.identityAddress?.asStringUriOnly() == account }) {
                 val identity = Factory.instance().createAddress(account)

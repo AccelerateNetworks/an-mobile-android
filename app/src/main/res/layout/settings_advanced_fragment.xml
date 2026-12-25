@@ -160,6 +160,36 @@
                         app:layout_constraintTop_toBottomOf="@id/start_at_boot_switch"/>
 
                     <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/settings_title_style"
+                        android:id="@+id/auto_log_upload_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="10dp"
+                        android:text="@string/settings_advanced_auto_log_upload_title"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:labelFor="@id/auto_log_upload_switch"
+                        android:visibility="@{viewModel.autoLogUploadAvailable ? View.VISIBLE : View.GONE}"
+                        app:layout_constraintTop_toTopOf="@id/auto_log_upload_switch"
+                        app:layout_constraintBottom_toBottomOf="@id/auto_log_upload_switch"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/auto_log_upload_switch"/>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        style="@style/material_switch_style"
+                        android:id="@+id/auto_log_upload_switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:layout_marginEnd="16dp"
+                        android:checked="@{viewModel.autoLogUpload}"
+                        android:onClick="@{() -> viewModel.toggleAutoLogUpload()}"
+                        android:visibility="@{viewModel.autoLogUploadAvailable ? View.VISIBLE : View.GONE}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/keep_alive_service_switch"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
                         style="@style/settings_title_padding_style"
                         android:id="@+id/device_id_label"
                         android:layout_width="wrap_content"
@@ -169,7 +199,7 @@
                         android:text="@string/settings_advanced_device_id"
                         android:labelFor="@id/device_id"
                         app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/keep_alive_service_switch"/>
+                        app:layout_constraintTop_toBottomOf="@id/auto_log_upload_switch"/>
 
                     <androidx.appcompat.widget.AppCompatEditText
                         style="@style/default_text_style"

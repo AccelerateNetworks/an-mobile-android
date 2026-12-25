@@ -120,6 +120,22 @@ class CorePreferences
             config.setBool("app", "publish_presence", value)
         }
 
+    // The user's "Send diagnostic logs automatically" switch; [app] auto_log_upload is provisioning's
+    @get:AnyThread @set:WorkerThread
+    var autoLogUploadUserDisabled: Boolean
+        get() = config.getBool("app", "auto_log_upload_user_disabled", false)
+        set(value) {
+            config.setBool("app", "auto_log_upload_user_disabled", value)
+        }
+
+    @get:AnyThread @set:WorkerThread
+    var autoLogUploadLastSuccess: Long
+        // as a string: the SDK's Java getInt64/setInt64 take an Int
+        get() = config.getString("app", "auto_log_upload_last_success", null)?.toLongOrNull() ?: 0L
+        set(value) {
+            config.setString("app", "auto_log_upload_last_success", value.toString())
+        }
+
     @get:AnyThread @set:WorkerThread
     var keepServiceAlive: Boolean
         get() = config.getBool("app", "keep_service_alive", false)

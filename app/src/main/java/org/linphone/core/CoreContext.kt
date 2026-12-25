@@ -149,6 +149,8 @@ class CoreContext
 
     // Replaces the SDK's network monitor, see NetworkReachabilityMonitor; [app] own_network_monitor=0 turns it off
     var networkMonitor: NetworkReachabilityMonitor? = null
+
+    lateinit var autoLogUploader: AutoLogUploader
         private set
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -391,6 +393,9 @@ class CoreContext
                 "$TAG Call [${call.remoteAddress.asStringUriOnly()}] state changed [$currentState]"
             )
             tunnelMultipath.onCallStateChanged(core)
+            if (currentState == Call.State.Released) {
+                autoLogUploader.onCallReleased(core)
+            }
             when (currentState) {
                 Call.State.IncomingReceived -> {
                     if (corePreferences.doNotDisturb) {
@@ -751,6 +756,7 @@ class CoreContext
 
         val looper = Looper.myLooper() ?: return
         coreThread = Handler(looper)
+        autoLogUploader = AutoLogUploader(context, coreThread)
 
         val ownNetworkMonitor = corePreferences.config.getBool("app", "own_network_monitor", true)
         // Kept in the user config (the Core reads it again after remote provisioning); it must not be in
@@ -915,11 +921,6 @@ class CoreContext
                 }
             }
 
-            if (core.logCollectionUploadServerUrl.isNullOrEmpty()) {
-                Log.w("$TAG Logs sharing server URL not set, fixing that")
-                core.logCollectionUploadServerUrl = "https://files.linphone.org/http-file-transfer-server/hft.php"
-            }
-
             // AN: check for updates against our server, as iOS does, never against stock Linphone
             // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
             val updateServerUrl = corePreferences.checkForUpdateServerUrl
@@ -936,6 +937,14 @@ class CoreContext
         } else {
             Log.i("$TAG No configuration migration required")
         }
+
+        // Logs only ever go to our own server (provisioning sets it); drop the upstream public one that
+        // stock configs and older builds stored, which also hides Help > Upload logs until provisioned
+        if (org.linphone.utils.AutoLogUploadPolicy.isUpstreamServer(core.logCollectionUploadServerUrl)) {
+            Log.w("$TAG Removing the upstream logs sharing server URL")
+            core.logCollectionUploadServerUrl = null
+        }
+        autoLogUploader.start(core)
 
         // Seed +6 dB mic gain default once for existing installs without overwriting user adjustments (#38)
         if (org.linphone.utils.AudioGainConfig.seedDefaultMicGainIfUnset(
@@ -989,6 +998,7 @@ class CoreContext
         telecomManager.onCoreStopped(core)
         notificationsManager.onCoreStopped(core)
         tunnelMultipath.destroy()
+        autoLogUploader.stop(core)
     }
 
     @WorkerThread
@@ -1633,9 +1643,6 @@ class CoreContext
         // Replace old URLs by new ones
         if (core.fileTransferServer == "https://www.linphone.org:444/lft.php") {
             core.fileTransferServer = "https://files.linphone.org/http-file-transfer-server/hft.php"
-        }
-        if (core.logCollectionUploadServerUrl == "https://www.linphone.org:444/lft.php") {
-            core.logCollectionUploadServerUrl = "https://files.linphone.org/http-file-transfer-server/hft.php"
         }
 
         Log.i("$TAG IMDN threshold set to 1 (meaning only sender will receive delivery & read notifications)")

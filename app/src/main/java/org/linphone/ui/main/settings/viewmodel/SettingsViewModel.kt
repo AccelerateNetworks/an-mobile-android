@@ -243,6 +243,8 @@ class SettingsViewModel
     val isCrashlyticsAvailable = MutableLiveData<Boolean>()
     val startAtBoot = MutableLiveData<Boolean>()
     val keepAliveThirdPartyAccountsService = MutableLiveData<Boolean>()
+    val autoLogUploadAvailable = MutableLiveData<Boolean>()
+    val autoLogUpload = MutableLiveData<Boolean>()
     val useSmffForCallRecording = MutableLiveData<Boolean>()
 
     val deviceName = MutableLiveData<String>()
@@ -408,6 +410,9 @@ class SettingsViewModel
             sendLogsToCrashlytics.postValue(corePreferences.sendLogsToCrashlytics)
             startAtBoot.postValue(corePreferences.autoStart)
             keepAliveThirdPartyAccountsService.postValue(corePreferences.keepServiceAlive)
+            // Only shown when provisioning turned automatic log upload on
+            autoLogUploadAvailable.postValue(core.config.getBool("app", "auto_log_upload", false))
+            autoLogUpload.postValue(!corePreferences.autoLogUploadUserDisabled)
 
             deviceName.postValue(corePreferences.deviceName)
             remoteProvisioningUrl.postValue(core.provisioningUri)
@@ -939,6 +944,17 @@ class SettingsViewModel
         coreContext.postOnCoreThread {
             corePreferences.autoStart = newValue
             startAtBoot.postValue(newValue)
+        }
+    }
+
+    @UiThread
+    fun toggleAutoLogUpload() {
+        val newValue = autoLogUpload.value == false
+
+        coreContext.postOnCoreThread { core ->
+            corePreferences.autoLogUploadUserDisabled = !newValue
+            autoLogUpload.postValue(newValue)
+            coreContext.autoLogUploader.updateSchedule(core)
         }
     }
 

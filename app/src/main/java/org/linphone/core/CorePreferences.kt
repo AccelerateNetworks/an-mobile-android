@@ -392,6 +392,13 @@ class CorePreferences
     val defaultDomain: String
         get() = config.getString("app", "default_domain", "sip.linphone.org")!!
 
+    // Our provisioning sets default_domain to the customer's own PBX domain, so numbers on it show without
+    // "@domain". The linphone.org-only features (account manager devices list, trust, "Linphone contacts"
+    // filter) must not turn on for that: they also need the domain to really be linphone.org.
+    @get:AnyThread
+    val isDefaultDomainLinphoneOrg: Boolean
+        get() = defaultDomain == "sip.linphone.org"
+
     @get:AnyThread
     val darkModeAllowed: Boolean
         get() = config.getBool("ui", "dark_mode_allowed", true)

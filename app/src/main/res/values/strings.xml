@@ -1079,6 +1079,8 @@
     <string name="content_description_call_voicemail">Long press to dial voicemail</string>
     <string name="content_description_cancel_files_or_text_pending_sharing">Click to cancel files or text pending sharing</string>
     <string name="content_description_close_drawer_menu">Closes menu</string>
+    <string name="content_description_contact_change_picture">Change contact picture</string>
+    <string name="content_description_close_help">Close help</string>
     <string name="contact_editor_saved_as_phone_number_toast">Saved as phone number</string>
     <!-- Copy of private hosts_allowlist_sample in androidx.car.app:app:1.7.0-beta01, as they recommend it -->
     <string-array name="hosts_allowlist_sample_copy" translatable="false">

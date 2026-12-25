@@ -108,6 +108,7 @@
                         <ImageView
                             android:onClick="@{userGuideClickListener}"
                             android:id="@+id/user_guide_icon"
+                            android:importantForAccessibility="no"
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:layout_marginStart="16dp"
@@ -153,6 +154,7 @@
                         <ImageView
                             android:onClick="@{privacyPolicyClickListener}"
                             android:id="@+id/privacy_policy_icon"
+                            android:importantForAccessibility="no"
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:layout_marginStart="16dp"
@@ -267,6 +269,7 @@
                         <ImageView
                             android:onClick="@{licensesClickListener}"
                             android:id="@+id/open_source_licenses_icon"
+                            android:importantForAccessibility="no"
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:layout_marginStart="16dp"
@@ -312,6 +315,7 @@
                         <ImageView
                             android:onClick="@{translateClickListener}"
                             android:id="@+id/translate_icon"
+                            android:importantForAccessibility="no"
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:layout_marginStart="16dp"
@@ -389,6 +393,7 @@
 
                         <ImageView
                             android:id="@+id/debug_icon"
+                            android:importantForAccessibility="no"
                             android:onClick="@{debugClickListener}"
                             android:layout_width="32dp"
                             android:layout_height="32dp"

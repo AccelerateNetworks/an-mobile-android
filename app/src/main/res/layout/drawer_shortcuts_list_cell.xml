@@ -19,6 +19,7 @@
         <ImageView
             android:onClick="@{() -> model.clicked()}"
             android:id="@+id/shortcut_icon"
+            android:importantForAccessibility="no"
             android:layout_width="wrap_content"
             android:layout_height="@dimen/icon_size"
             android:adjustViewBounds="true"

@@ -204,6 +204,7 @@
 
                     <ImageView
                         android:id="@+id/group_call_icon"
+                        android:importantForAccessibility="no"
                         android:onClick="@{() -> viewModel.switchToMultipleSelectionMode()}"
                         android:layout_width="@dimen/big_icon_size"
                         android:layout_height="@dimen/big_icon_size"

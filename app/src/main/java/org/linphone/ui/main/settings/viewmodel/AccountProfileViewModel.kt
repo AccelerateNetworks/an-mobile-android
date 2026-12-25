@@ -220,8 +220,9 @@ class AccountProfileViewModel
                 if (identityAddress != null) {
                     val domain = identityAddress.domain
                     val defaultDomain = corePreferences.defaultDomain
-                    isOnDefaultDomain.postValue(domain == defaultDomain)
-                    if (domain == defaultDomain) {
+                    val onLinphoneOrg = domain == defaultDomain && corePreferences.isDefaultDomainLinphoneOrg
+                    isOnDefaultDomain.postValue(onLinphoneOrg)
+                    if (onLinphoneOrg) {
                         requestDevicesList(identityAddress)
                     } else {
                         Log.i(

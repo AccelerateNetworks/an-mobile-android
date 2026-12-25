@@ -71,6 +71,7 @@
 
         <ImageView
             android:id="@+id/video_preview"
+            android:importantForAccessibility="no"
             android:onClick="@{() -> model.onClick()}"
             android:layout_width="@dimen/icon_size"
             android:layout_height="@dimen/icon_size"

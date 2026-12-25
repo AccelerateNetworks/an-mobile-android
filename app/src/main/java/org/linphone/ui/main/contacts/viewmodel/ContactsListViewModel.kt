@@ -402,7 +402,7 @@ class ContactsListViewModel
     private fun checkIfDefaultAccountOnDefaultDomain() {
         val defaultAccount = coreContext.core.defaultAccount
         val defaultDomain = corePreferences.defaultDomain
-        val isAccountOnDefaultDomain = defaultAccount?.params?.domain == defaultDomain
+        val isAccountOnDefaultDomain = corePreferences.isDefaultDomainLinphoneOrg && defaultAccount?.params?.domain == defaultDomain
         isDefaultAccountLinphone.postValue(isAccountOnDefaultDomain)
     }
 }

@@ -1605,7 +1605,7 @@ class CoreContext
         core.config.setBool("magic_search", "return_empty_friends", true)
         Log.i("$TAG Showing 'empty' friends enabled")
 
-        if (LinphoneUtils.getDefaultAccount()?.params?.domain == corePreferences.defaultDomain) {
+        if (corePreferences.isDefaultDomainLinphoneOrg && LinphoneUtils.getDefaultAccount()?.params?.domain == corePreferences.defaultDomain) {
             corePreferences.contactsFilter = corePreferences.defaultDomain
             Log.i(
                 "$TAG Setting default contacts list filter to [${corePreferences.contactsFilter}]"

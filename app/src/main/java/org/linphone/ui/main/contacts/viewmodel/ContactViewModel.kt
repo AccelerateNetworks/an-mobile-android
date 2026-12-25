@@ -259,7 +259,8 @@ class ContactViewModel
             chatDisabled.postValue(corePreferences.disableChat)
             videoCallDisabled.postValue(!core.isVideoEnabled)
 
-            val defaultDomain = LinphoneUtils.getDefaultAccount()?.params?.domain == corePreferences.defaultDomain
+            val defaultDomain = corePreferences.isDefaultDomainLinphoneOrg &&
+                LinphoneUtils.getDefaultAccount()?.params?.domain == corePreferences.defaultDomain
             // Only show contact's devices for Linphone accounts
             showContactTrustAndDevices.postValue(defaultDomain)
 

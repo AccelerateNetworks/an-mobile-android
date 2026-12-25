@@ -217,7 +217,7 @@
                             android:layout_height="@dimen/icon_size"
                             android:layout_marginEnd="16dp"
                             android:src="@drawable/x"
-                            android:contentDescription="@null"
+                            android:contentDescription="@string/content_description_close_help"
                             android:visibility="@{viewModel.showBroadcastHelp ? View.VISIBLE : View.GONE, default=gone}"
                             app:layout_constraintTop_toTopOf="@id/broadcast_help"
                             app:layout_constraintBottom_toBottomOf="@id/broadcast_help"

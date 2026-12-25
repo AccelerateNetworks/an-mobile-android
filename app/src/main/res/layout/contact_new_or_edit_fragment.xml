@@ -91,7 +91,7 @@
                             android:layout_width="@dimen/avatar_big_size"
                             android:layout_height="@dimen/avatar_big_size"
                             android:layout_marginTop="8dp"
-                            android:contentDescription="@null"
+                            android:contentDescription="@string/content_description_contact_change_picture"
                             coil="@{viewModel.picturePath}"
                             app:layout_constraintEnd_toEndOf="parent"
                             app:layout_constraintStart_toStartOf="parent"

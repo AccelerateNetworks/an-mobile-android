@@ -1256,7 +1256,13 @@ class NotificationsManager
                 context,
                 context.getString(R.string.notification_channel_account_error_id)
             )
-                .setContentTitle(context.getString(R.string.notification_account_registration_error_title, identity))
+                .setContentTitle(
+                    context.getString(
+                        R.string.notification_account_registration_error_title,
+                        // "Dan Ryan" or "100", not "sip:100@acme.sip.callpipe.com"
+                        account.params.identityAddress?.let { LinphoneUtils.getDisplayName(it) } ?: identity
+                    )
+                )
                 .setContentText(context.getString(R.string.notification_account_registration_error_message))
                 .setSmallIcon(R.drawable.linphone_notification)
                 .setAutoCancel(false)

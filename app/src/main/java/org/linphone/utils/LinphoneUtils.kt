@@ -255,6 +255,12 @@ class LinphoneUtils {
         @WorkerThread
         fun getDisplayName(address: Address?): String {
             if (address == null) return "[null]"
+            // withheld caller ID arrives as sip:anonymous@anonymous.invalid
+            if (address.username.equals("anonymous", ignoreCase = true) ||
+                address.domain.equals("anonymous.invalid", ignoreCase = true)
+            ) {
+                return AppUtils.getString(R.string.caller_id_withheld)
+            }
 
             val displayName = address.displayName
             if (displayName.isNullOrEmpty()) {
@@ -276,6 +282,9 @@ class LinphoneUtils {
                 } else {
                     username ?: address.asString()
                 }
+            } else if (corePreferences.hideSipAddresses && displayName.none { it.isLetter() }) {
+                // a caller ID name that is just the number ("+12068180879"): show it the way numbers show
+                PhoneNumberDisplayFormatter.formatForDisplay(displayName)
             } else {
                 displayName
             }

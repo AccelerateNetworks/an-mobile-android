@@ -485,6 +485,7 @@
     <string name="account_failed_to_find_identity_toast">Failed to find matching account!</string>
 
     <!-- Call history -->
+    <string name="caller_id_withheld">Private number</string>
     <string name="history_call_start_title">New call</string>
     <string name="history_call_start_search_bar_filter_hint">Search contact or history call</string>
     <string name="history_call_start_create_group_call">Create a group call</string>

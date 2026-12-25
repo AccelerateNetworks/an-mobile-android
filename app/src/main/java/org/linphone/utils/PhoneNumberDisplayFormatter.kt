@@ -53,9 +53,9 @@ object PhoneNumberDisplayFormatter {
         val name = displayName?.trim().orEmpty()
         if (name.isEmpty()) return null
         if (name.equals(formatted, ignoreCase = true)) return null
-        if (WireNumberCanonicalizer.canonicalWire(name) == WireNumberCanonicalizer.canonicalWire(rawNumber)) {
-            return null
-        }
+        // rawNumber is usually a SIP URI (sip:+1206...@domain): compare its formatted number part,
+        // so "+12068180879" or "206-818-0879" as the name doesn't get the same number again below it
+        if (formatForDisplay(name) == formatted) return null
         return formatted
     }
 }

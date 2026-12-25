@@ -131,12 +131,18 @@ class AppUtils {
 
         @AnyThread
         fun getFirstLetter(displayName: String): String {
-            return getInitials(displayName, 1)
+            // contact list section header: names without letters (numbers) go under "#"
+            return getInitials(displayName, 1).ifEmpty { if (displayName.isEmpty()) "" else "#" }
         }
 
         @AnyThread
         fun getInitials(displayName: String, limit: Int = 2): String {
             if (displayName.isEmpty()) return ""
+            // A bare phone number like "(206) 818-0879" has no initials: "(8" is not one.
+            // Empty makes the avatar show the generic person icon instead.
+            if (displayName.none { it.isLetter() || it.isSurrogate() }) {
+                return ""
+            }
 
             val split = displayName.uppercase(Locale.getDefault()).split(" ")
             var initials = ""

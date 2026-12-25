@@ -62,5 +62,9 @@ class WireNumberCanonicalizerTest {
         assertNull(PhoneNumberDisplayFormatter.subtitleUnderName("(206) 858-8757", "12068588757"))
         assertNull(PhoneNumberDisplayFormatter.subtitleUnderName("2068588757", "+12068588757"))
         assertNull(PhoneNumberDisplayFormatter.subtitleUnderName("", "12068588757"))
+        // the number as the name, with the SIP URI production code passes: no second copy below it
+        assertNull(PhoneNumberDisplayFormatter.subtitleUnderName("+12068588757", "sip:+12068588757@sip.callpipe.com"))
+        assertNull(PhoneNumberDisplayFormatter.subtitleUnderName("206-858-8757", "sip:12068588757@sip.callpipe.com"))
+        assertEquals("(206) 858-8757", PhoneNumberDisplayFormatter.subtitleUnderName("Front Desk", "sip:+12068588757@sip.callpipe.com"))
     }
 }

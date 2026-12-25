@@ -61,6 +61,7 @@ import org.linphone.ui.main.model.isEndToEndEncryptionMandatory
 import org.linphone.utils.AppUtils
 import org.linphone.utils.ImageUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PhoneNumberDisplayFormatter
 import org.linphone.utils.PhoneNumberUtils
 import org.linphone.utils.ShortcutUtils
 import java.io.FileNotFoundException
@@ -957,7 +958,8 @@ fun Friend.getListOfSipAddressesAndPhoneNumbers(
         val data = ContactNumberOrAddressModel(
             this,
             address,
-            phoneNumber,
+            // shown as "(206) 818-0879" like everywhere else; dialing uses address
+            PhoneNumberDisplayFormatter.formatForDisplay(phoneNumber),
             enablePhoneNumbers,
             listener,
             false,

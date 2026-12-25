@@ -85,7 +85,16 @@ class AvatarGenerator(private val context: Context) {
 
         val halfSize = (avatarSize / 2).toFloat()
         canvas.drawCircle(halfSize, halfSize, halfSize, painter)
-        canvas.drawText(initials, bounds.left, bounds.top - textPainter.ascent(), textPainter)
+        val icon = if (initials.isBlank()) ContextCompat.getDrawable(context, R.drawable.user_circle)?.mutate() else null
+        if (icon != null) {
+            // no initials (a bare phone number): the person icon, as the in-app avatars show
+            val inset = avatarSize / 5
+            icon.setTint(textColor)
+            icon.setBounds(inset, inset, avatarSize - inset, avatarSize - inset)
+            icon.draw(canvas)
+        } else {
+            canvas.drawText(initials, bounds.left, bounds.top - textPainter.ascent(), textPainter)
+        }
 
         return bitmap
     }

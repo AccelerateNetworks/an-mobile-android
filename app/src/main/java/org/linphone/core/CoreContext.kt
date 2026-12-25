@@ -1181,6 +1181,8 @@ class CoreContext
             if (corePreferences.keepServiceAlive && !keepAliveServiceStarted) {
                 startKeepAliveService()
             }
+
+            contactsManager.setDirectoryPresenceActive(true)
         }
     }
 
@@ -1195,6 +1197,8 @@ class CoreContext
                 // Flexisip will handle the Busy status depending on other devices
                 core.consolidatedPresence = ConsolidatedPresence.Offline
             }
+
+            contactsManager.setDirectoryPresenceActive(false)
         }
     }
 

@@ -72,6 +72,10 @@ class ContactsManager
     companion object {
         private const val TAG = "[Contacts Manager]"
 
+        // Each watched extension is one SUBSCRIBE dialog per device through Flexisip to the PBX.
+        // A 213-extension domain would otherwise open 200+ dialogs per phone.
+        private const val DIRECTORY_PRESENCE_MAX = 100
+
         private const val DELAY_BEFORE_RELOADING_CONTACTS_AFTER_PRESENCE_RECEIVED = 1000L // 1 second
         private const val DELAY_BEFORE_RELOADING_CONTACTS_AFTER_MAGIC_SEARCH_RESULT = 1000L // 1 second
         private const val FRIEND_LIST_TEMPORARY_STORED_REMOTE_DIRECTORY = "TempRemoteDirectoryContacts"
@@ -670,24 +674,46 @@ class ContactsManager
         }
     }
 
+    // Directory presence (BLF) only runs while the app is in the foreground: the PBX sends a NOTIFY to every
+    // watching device on each call state change, and none of it is needed while nobody looks at the list.
+    // NOTIFYs are in-dialog requests, so Flexisip never turns them into push notifications.
+    @Volatile
+    private var directoryPresenceActive = true
+
     @WorkerThread
     private fun enableDirectoryPresenceSubscriptions(friendList: FriendList) {
         val homeDomain = LinphoneUtils.getDefaultAccount()?.params?.domain ?: return
         var changed = false
-        for (friend in friendList.friends) {
-            if (friend.isSubscribesEnabled) continue
-            if (friend.addresses.any { it.domain == homeDomain }) {
-                friend.edit()
-                friend.setSubscribesEnabled(true)
-                friend.done()
-                changed = true
-            }
+        var watched = 0
+        for (friend in friendList.friends.sortedBy { it.name.orEmpty().lowercase() }) {
+            val onHomeDomain = friend.addresses.any { it.domain == homeDomain }
+            val wanted = onHomeDomain && watched < DIRECTORY_PRESENCE_MAX
+            if (wanted) watched++
+            if (friend.isSubscribesEnabled == wanted) continue
+            friend.edit()
+            friend.isSubscribesEnabled = wanted
+            friend.done()
+            changed = true
         }
-        if (changed) {
-            friendList.isSubscriptionsEnabled = true
+        if (changed || friendList.isSubscriptionsEnabled != directoryPresenceActive) {
+            friendList.isSubscriptionsEnabled = directoryPresenceActive
             friendList.updateSubscriptions()
-            Log.i("$TAG Enabled presence subscriptions for directory extensions on [$homeDomain]")
+            Log.i(
+                "$TAG Directory presence on [$homeDomain]: $watched extension(s), active=$directoryPresenceActive"
+            )
         }
+    }
+
+    @WorkerThread
+    fun setDirectoryPresenceActive(active: Boolean) {
+        if (directoryPresenceActive == active) return
+        directoryPresenceActive = active
+        for (list in coreContext.core.friendsLists) {
+            if (list.type != FriendList.Type.VCard4) continue
+            list.isSubscriptionsEnabled = active
+            list.updateSubscriptions()
+        }
+        Log.i("$TAG Directory presence subscriptions ${if (active) "resumed" else "paused"}")
     }
 
     @WorkerThread

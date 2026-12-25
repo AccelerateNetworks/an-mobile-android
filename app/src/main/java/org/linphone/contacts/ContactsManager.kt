@@ -24,6 +24,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
@@ -266,6 +267,7 @@ class ContactsManager
                 FriendList.SyncStatus.Successful -> {
                     if (friendList.type == FriendList.Type.VCard4) {
                         enableDirectoryPresenceSubscriptions(friendList)
+                        refreshPbxStatus()
                     }
                     notifyContactsListChanged()
                 }
@@ -680,12 +682,47 @@ class ContactsManager
     @Volatile
     private var directoryPresenceActive = true
 
+    // Favourites on directory entries are kept by SIP URI in [app] directory_favourites, because every directory
+    // sync clears the list and imports new Friend objects (the starred flag would be lost).
+    @WorkerThread
+    private fun directoryFavourites(): MutableSet<String> {
+        return coreContext.core.config.getString("app", "directory_favourites", "").orEmpty()
+            .split(",").filter { it.isNotBlank() }.toMutableSet()
+    }
+
+    @WorkerThread
+    fun onFavouriteChanged(friend: Friend) {
+        val list = friend.friendList ?: return
+        if (list.type != FriendList.Type.VCard4) return
+        val favourites = directoryFavourites()
+        for (address in friend.addresses) {
+            val uri = address.asStringUriOnly()
+            if (friend.starred) favourites.add(uri) else favourites.remove(uri)
+        }
+        coreContext.core.config.setString("app", "directory_favourites", favourites.joinToString(","))
+        enableDirectoryPresenceSubscriptions(list)
+    }
+
     @WorkerThread
     private fun enableDirectoryPresenceSubscriptions(friendList: FriendList) {
         val homeDomain = LinphoneUtils.getDefaultAccount()?.params?.domain ?: return
+        val favourites = directoryFavourites()
+        if (favourites.isNotEmpty()) {
+            for (friend in friendList.friends) {
+                if (!friend.starred && friend.addresses.any { favourites.contains(it.asStringUriOnly()) }) {
+                    friend.edit()
+                    friend.starred = true
+                    friend.done()
+                }
+            }
+        }
         var changed = false
         var watched = 0
-        for (friend in friendList.friends.sortedBy { it.name.orEmpty().lowercase() }) {
+        // favourites first, then alphabetical
+        val ordered = friendList.friends.sortedWith(
+            compareByDescending<Friend> { it.starred }.thenBy { it.name.orEmpty().lowercase() }
+        )
+        for (friend in ordered) {
             val onHomeDomain = friend.addresses.any { it.domain == homeDomain }
             val wanted = onHomeDomain && watched < DIRECTORY_PRESENCE_MAX
             if (wanted) watched++
@@ -704,8 +741,73 @@ class ContactsManager
         }
     }
 
+    // Directory status feed (<contacts-vcard-list URL>&view=status): FusionPBX DND and registered extensions
+    private var pbxDnd: Set<String> = emptySet()
+    private var pbxRegistered: Set<String>? = null
+    private val pbxStatusWatchers = java.util.Collections.newSetFromMap(
+        java.util.WeakHashMap<ContactAvatarModel, Boolean>()
+    )
+
+    @WorkerThread
+    fun isPbxDnd(extension: String): Boolean = pbxDnd.contains(extension)
+
+    @WorkerThread
+    fun isPbxRegistered(extension: String): Boolean = pbxRegistered?.contains(extension) == true
+
+    @AnyThread
+    fun addPbxStatusWatcher(model: ContactAvatarModel) {
+        synchronized(pbxStatusWatchers) { pbxStatusWatchers.add(model) }
+    }
+
+    @AnyThread
+    fun removePbxStatusWatcher(model: ContactAvatarModel) {
+        synchronized(pbxStatusWatchers) { pbxStatusWatchers.remove(model) }
+    }
+
+    @WorkerThread
+    fun refreshPbxStatus() {
+        val directory = coreContext.core.friendsLists.firstOrNull {
+            it.type == FriendList.Type.VCard4 && !it.uri.isNullOrEmpty()
+        } ?: return
+        val url = directory.uri + (if (directory.uri!!.contains("?")) "&" else "?") + "view=status"
+        if (!url.startsWith("https://")) return
+        coroutineScope.launch {
+            try {
+                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                val code = connection.responseCode
+                if (code != 200) {
+                    // never log the URL: it carries the device token
+                    Log.w("$TAG Directory status fetch returned HTTP $code")
+                    connection.disconnect()
+                    return@launch
+                }
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                val json = org.json.JSONObject(body)
+                val dnd = json.optJSONArray("dnd")
+                val dndSet = (0 until (dnd?.length() ?: 0)).map { dnd!!.getString(it) }.toSet()
+                val registered = json.optJSONArray("registered")
+                val registeredSet = registered?.let { r -> (0 until r.length()).map { r.getString(it) }.toSet() }
+                coreContext.postOnCoreThread {
+                    pbxDnd = dndSet
+                    pbxRegistered = registeredSet
+                    Log.i(
+                        "$TAG Directory status: ${dndSet.size} DND, ${registeredSet?.size ?: -1} registered"
+                    )
+                    val watchers = synchronized(pbxStatusWatchers) { pbxStatusWatchers.toList() }
+                    for (model in watchers) model.refreshPbxStatus()
+                }
+            } catch (e: Exception) {
+                Log.w("$TAG Directory status fetch failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     @WorkerThread
     fun setDirectoryPresenceActive(active: Boolean) {
+        if (active) refreshPbxStatus()
         if (directoryPresenceActive == active) return
         directoryPresenceActive = active
         for (list in coreContext.core.friendsLists) {

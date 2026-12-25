@@ -429,6 +429,7 @@ class ContactViewModel
             friend.edit()
             friend.starred = !favourite
             friend.done()
+            coreContext.contactsManager.onFavouriteChanged(friend)
 
             isFavourite.postValue(friend.starred)
             coreContext.contactsManager.notifyContactsListChanged()
@@ -452,6 +453,18 @@ class ContactViewModel
                 )
                 showNumberOrAddressPickerDialogEvent.postValue(Event(true))
             }
+        }
+    }
+
+    // Picks up the call ringing on this directory extension (FusionPBX intercept-ext: dial **<extension>)
+    @UiThread
+    fun pickUp() {
+        coreContext.postOnCoreThread { core ->
+            val extension = contact.value?.pbxExtension() ?: return@postOnCoreThread
+            val domain = core.defaultAccount?.params?.domain ?: return@postOnCoreThread
+            val address = core.interpretUrl("sip:**$extension@$domain", false) ?: return@postOnCoreThread
+            Log.i("$TAG Picking up the call ringing on extension [$extension]")
+            coreContext.startAudioCall(address)
         }
     }
 

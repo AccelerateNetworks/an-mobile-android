@@ -90,6 +90,9 @@ class ContactAvatarModel
 
         update(address)
         refreshSortingName()
+        if (friend.addresses.isNotEmpty()) {
+            coreContext.contactsManager.addPbxStatusWatcher(this)
+        }
     }
 
     @AnyThread
@@ -121,6 +124,7 @@ class ContactAvatarModel
     fun destroy() {
         if (friend.addresses.isNotEmpty()) {
             friend.removeListener(friendListener)
+            coreContext.contactsManager.removePbxStatusWatcher(this)
         }
     }
 
@@ -221,15 +225,27 @@ class ContactAvatarModel
 
     @WorkerThread
     private fun computePresence(address: Address? = null) {
-        val presence = if (address == null) {
+        var presence = if (address == null) {
             friend.consolidatedPresence
         } else {
             friend.getPresenceModelForUriOrTel(address.asStringUriOnly())?.consolidatedPresence ?: friend.consolidatedPresence
         }
+        val pbxState = if (presence == ConsolidatedPresence.Busy) pbxCallState(address) else null
+        // Status from the directory feed (fetched on foreground): FusionPBX DND, and "registered" because FreeSWITCH
+        // presence only sees registrations on the SIP profile the subscription reached and calls other phones
+        // "Unregistered"
+        val extension = pbxExtension()
+        val dnd = pbxState == null && extension != null && coreContext.contactsManager.isPbxDnd(extension)
+        val registeredElsewhere = pbxState == null && !dnd && extension != null &&
+            presence == ConsolidatedPresence.Offline && coreContext.contactsManager.isPbxRegistered(extension)
+        if (dnd) {
+            presence = ConsolidatedPresence.DoNotDisturb
+        } else if (registeredElsewhere) {
+            presence = ConsolidatedPresence.Online
+        }
         Log.d("$TAG Friend [${friend.name}] presence status is [$presence]")
         presenceStatus.postValue(presence)
 
-        val pbxState = if (presence == ConsolidatedPresence.Busy) pbxCallState(address) else null
         val presenceString = when {
             pbxState == "ring" -> AppUtils.getString(R.string.contact_presence_status_ringing)
             pbxState != null -> AppUtils.getString(R.string.contact_presence_status_on_a_call)
@@ -286,6 +302,18 @@ class ContactAvatarModel
         }
         lastPresenceInfo.postValue(presenceString)
         pbxRinging.postValue(pbxState == "ring")
+    }
+
+    @WorkerThread
+    fun refreshPbxStatus() {
+        computePresence()
+    }
+
+    // The extension number when this friend has a SIP address on the default account's domain
+    @WorkerThread
+    fun pbxExtension(): String? {
+        val domain = coreContext.core.defaultAccount?.params?.domain ?: return null
+        return friend.addresses.firstOrNull { it.domain == domain }?.username
     }
 
     // "ring", "call" or null (not a PBX on-the-phone state)

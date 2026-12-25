@@ -270,6 +270,26 @@
                     </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/primary_button_label_style"
+                        android:id="@+id/pick_up"
+                        android:onClick="@{() -> viewModel.pickUp()}"
+                        android:visibility="@{viewModel.contact.pbxRinging ? View.VISIBLE : View.GONE, default=gone}"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:layout_marginTop="12dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:gravity="center"
+                        android:background="@drawable/primary_button_background"
+                        android:text="@string/contact_pick_up_action"
+                        app:layout_constraintWidth_max="@dimen/section_max_width"
+                        app:layout_constraintTop_toBottomOf="@id/call_actions"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
                         style="@style/section_header_style"
                         android:id="@+id/numbers_and_addresses_label"
                         android:onClick="@{() -> viewModel.toggleNumbersAndAddressesExpand()}"
@@ -287,7 +307,7 @@
                         app:layout_constraintWidth_max="@dimen/section_max_width"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/call_actions"/>
+                        app:layout_constraintTop_toBottomOf="@id/pick_up"/>
 
                     <LinearLayout
                         android:id="@+id/numbers_and_addresses"

@@ -808,10 +808,10 @@ class ContactsManager
         }
         var changed = false
         var watched = 0
-        // favourites first, then alphabetical
-        val ordered = friendList.friends.sortedWith(
-            compareByDescending<Friend> { it.starred }.thenBy { it.name.orEmpty().lowercase() }
-        )
+        // favourites first, then alphabetical; starred and name read once per friend, not on every comparison
+        val ordered = friendList.friends.map { Triple(it, it.starred, it.name.orEmpty().lowercase()) }
+            .sortedWith(compareByDescending<Triple<Friend, Boolean, String>> { it.second }.thenBy { it.third })
+            .map { it.first }
         for (friend in ordered) {
             val onHomeDomain = friend.addresses.any { it.domain == homeDomain }
             val wanted = onHomeDomain && watched < DIRECTORY_PRESENCE_MAX

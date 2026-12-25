@@ -223,6 +223,12 @@ class MainActivity : GenericActivity() {
             }
         }
 
+        viewModel.openVoicemailListEvent.observe(this) {
+            it.consume {
+                findNavController().navigate(R.id.action_global_voicemailListFragment)
+            }
+        }
+
         viewModel.askPostNotificationsPermissionEvent.observe(this) {
             it.consume {
                 if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS)) {

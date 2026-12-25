@@ -56,6 +56,7 @@ import org.linphone.core.Content
 import org.linphone.core.Factory
 import org.linphone.core.Player
 import org.linphone.core.PlayerListener
+import org.linphone.core.history.HistoryApi
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.utils.AppUtils
@@ -594,7 +595,25 @@ class MessageModel
 
                 model.updateTransferProgress(0)
                 transferringFileModel = model
-                chatMessage.downloadContent(content)
+                val pbxId = chatMessage.messageId.orEmpty()
+                val api = if (pbxId.startsWith("pbx:")) HistoryApi.fromConfig(chatMessage.core.config) else null
+                if (api != null) {
+                    // picture imported from the PBX: its stored URL lasts a day, ask for a fresh one first
+                    Thread {
+                        val fresh = try {
+                            api.mediaUrl(pbxId.removePrefix("pbx:"))
+                        } catch (e: Exception) {
+                            Log.w("$TAG Could not refresh the PBX media URL: ${e.message}")
+                            null
+                        }
+                        coreContext.postOnCoreThread {
+                            if (fresh != null) chatMessage.setImportedFileUrl(fresh)
+                            chatMessage.downloadContent(content)
+                        }
+                    }.start()
+                } else {
+                    chatMessage.downloadContent(content)
+                }
             } else {
                 Log.e("$TAG Content name is null, can't download it!")
             }

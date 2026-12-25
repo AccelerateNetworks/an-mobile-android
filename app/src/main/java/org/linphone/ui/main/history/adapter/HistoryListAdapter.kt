@@ -216,7 +216,11 @@ class HistoryListAdapter :
 
         override fun areContentsTheSame(oldItem: CallLogModelWrapper, newItem: CallLogModelWrapper): Boolean {
             if (oldItem.isCallLog && newItem.isCallLog) {
-                return newItem.callLogModel?.avatarModel?.compare(oldItem.callLogModel?.avatarModel) == true
+                // the PBX recording/transcript flags change after the sync (pending transcripts arrive later)
+                val oldRec = oldItem.callLogModel?.recording
+                val newRec = newItem.callLogModel?.recording
+                return newItem.callLogModel?.avatarModel?.compare(oldItem.callLogModel?.avatarModel) == true &&
+                    oldRec?.hasRecording == newRec?.hasRecording && oldRec?.hasTranscript == newRec?.hasTranscript
             }
             return false
         }

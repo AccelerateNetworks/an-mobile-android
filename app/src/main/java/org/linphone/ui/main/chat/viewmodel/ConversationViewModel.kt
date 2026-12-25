@@ -39,6 +39,7 @@ import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.EventLog
 import org.linphone.core.Friend
 import org.linphone.core.SearchDirection
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.chat.model.EventLogModel
 import org.linphone.ui.main.chat.model.FileModel
@@ -335,10 +336,18 @@ class ConversationViewModel
         override fun onContactFoundInRemoteDirectory(friend: Friend) { }
     }
 
+    private val historyImportListener = HistorySync.Listener { _, texts ->
+        if (texts > 0 && isChatRoomInitialized()) {
+            Log.i("$TAG Texts were imported from the PBX, reloading conversation history")
+            computeEvents()
+        }
+    }
+
     init {
         coreContext.postOnCoreThread { core ->
             isEndToEndEncryptionAvailable.postValue(LinphoneUtils.isEndToEndEncryptedChatAvailable(core))
             coreContext.contactsManager.addListener(contactsListener)
+            coreContext.historySync.addListener(historyImportListener)
         }
 
         searchBarVisible.value = false
@@ -356,6 +365,7 @@ class ConversationViewModel
 
         coreContext.postOnCoreThread {
             coreContext.contactsManager.removeListener(contactsListener)
+            coreContext.historySync.removeListener(historyImportListener)
             if (isChatRoomInitialized()) {
                 chatRoom.removeListener(chatRoomListener)
             }

@@ -11,6 +11,12 @@
             name="recordingsClickListener"
             type="View.OnClickListener" />
         <variable
+            name="voicemailClickListener"
+            type="View.OnClickListener" />
+        <variable
+            name="historySyncClickListener"
+            type="View.OnClickListener" />
+        <variable
             name="helpClickedListener"
             type="View.OnClickListener" />
         <variable
@@ -165,6 +171,48 @@
                 android:visibility="@{viewModel.shortcuts.empty ? View.GONE : View.VISIBLE, default=gone}"
                 app:entries="@{viewModel.shortcuts}"
                 app:layout="@{@layout/drawer_shortcuts_list_cell}"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintBottom_toTopOf="@id/voicemail" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:onClick="@{voicemailClickListener}"
+                style="@style/header_style"
+                android:id="@+id/voicemail"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="10dp"
+                android:padding="5dp"
+                android:text="@string/voicemail_title"
+                android:drawableStart="@drawable/voicemail"
+                android:drawableEnd="@drawable/caret_right"
+                android:drawablePadding="8dp"
+                android:background="@drawable/squircle_transparent_button_background"
+                android:visibility="@{viewModel.hideVoicemail ? View.GONE : View.VISIBLE, default=gone}"
+                app:drawableTint="?attr/color_main2_500"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintBottom_toTopOf="@id/history_sync" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:onClick="@{historySyncClickListener}"
+                style="@style/header_style"
+                android:id="@+id/history_sync"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="10dp"
+                android:padding="5dp"
+                android:text="@string/history_sync_action"
+                android:drawableStart="@drawable/arrow_clockwise"
+                android:drawablePadding="8dp"
+                android:background="@drawable/squircle_transparent_button_background"
+                android:enabled="@{!viewModel.historySyncInProgress}"
+                android:visibility="@{viewModel.hideHistorySync ? View.GONE : View.VISIBLE, default=gone}"
+                app:drawableTint="?attr/color_main2_500"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintBottom_toTopOf="@id/settings" />

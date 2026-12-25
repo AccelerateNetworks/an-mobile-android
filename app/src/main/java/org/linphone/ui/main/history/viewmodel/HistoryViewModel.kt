@@ -31,6 +31,7 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.history.model.CallLogHistoryModel
@@ -124,9 +125,22 @@ class HistoryViewModel
         }
     }
 
+    private val historyImportListener = object : HistorySync.Listener {
+        @WorkerThread
+        override fun onHistoryImported(calls: Int, texts: Int) {
+            if (calls > 0 && ::address.isInitialized) computeCallLogs()
+        }
+
+        @WorkerThread
+        override fun onHistoryFlagsUpdated() {
+            if (::address.isInitialized) computeCallLogs()
+        }
+    }
+
     init {
         coreContext.postOnCoreThread { core ->
             core.addListener(coreListener)
+            coreContext.historySync.addListener(historyImportListener)
             chatDisabled.postValue(corePreferences.disableChat)
             videoCallDisabled.postValue(!core.isVideoEnabled)
             hideSipAddresses.postValue(corePreferences.hideSipAddresses)
@@ -139,6 +153,7 @@ class HistoryViewModel
 
         coreContext.postOnCoreThread { core ->
             core.removeListener(coreListener)
+            coreContext.historySync.removeListener(historyImportListener)
         }
     }
 

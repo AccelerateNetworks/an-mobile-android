@@ -124,7 +124,7 @@ class HistoryListFragment : AbstractMainFragment() {
 
         listViewModel = ViewModelProvider(this)[HistoryListViewModel::class.java]
         if (!listViewModel.keepCallsFilterOnViewRecreation) {
-            listViewModel.showAllCalls()
+            listViewModel.showMyCalls()
         }
         listViewModel.keepCallsFilterOnViewRecreation = false
 

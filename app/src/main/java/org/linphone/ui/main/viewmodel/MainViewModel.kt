@@ -44,6 +44,7 @@ import org.linphone.core.RegistrationState
 import org.linphone.core.VFS
 import org.linphone.core.tools.AndroidPlatformHelper
 import org.linphone.core.tools.Log
+import org.linphone.ui.main.voicemail.VoicemailApi
 import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
@@ -87,6 +88,10 @@ class MainViewModel
     val filesOrTextPendingSharingLabel = MutableLiveData<String>()
 
     val goBackToCallEvent: MutableLiveData<Event<Boolean>> by lazy {
+        MutableLiveData()
+    }
+
+    val openVoicemailListEvent: MutableLiveData<Event<Boolean>> by lazy {
         MutableLiveData()
     }
 
@@ -546,8 +551,15 @@ class MainViewModel
         } else if (!Compatibility.isPostNotificationsPermissionGranted(coreContext.context)) {
             askPostNotificationsPermissionEvent.value = Event(true)
         } else if (mwiNewMessages) {
-            coreContext.postOnCoreThread {
-                callVoiceMail()
+            coreContext.postOnCoreThread { core ->
+                // PBX voicemail list (transcriptions, read state synced with the desk phones) when
+                // provisioned, otherwise call the voicemail number as before
+                if (VoicemailApi.isConfigured(core.config)) {
+                    Log.i("$TAG [MWI] Opening voicemail list")
+                    openVoicemailListEvent.postValue(Event(true))
+                } else {
+                    callVoiceMail()
+                }
             }
         } else {
             openDrawerEvent.value = Event(true)

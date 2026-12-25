@@ -65,9 +65,24 @@
             android:gravity="center"
             android:text="@{model.duration, default=`1min 34s`}"
             android:textSize="12sp"
-            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/recording"
             app:layout_constraintTop_toTopOf="@id/direction_label"
             app:layout_constraintBottom_toBottomOf="@id/date_time"/>
+
+        <ImageView
+            android:onClick="@{(v) -> model.playRecording(v)}"
+            android:id="@+id/recording"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:padding="6dp"
+            android:src="@drawable/waveform"
+            android:background="@drawable/circle_transparent_button_background"
+            android:contentDescription="@string/history_recording_play"
+            android:visibility="@{model.recording != null ? View.VISIBLE : View.GONE, default=gone}"
+            app:tint="?attr/color_main1_500"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="@id/direction_label"
+            app:layout_constraintBottom_toBottomOf="@id/date_time" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

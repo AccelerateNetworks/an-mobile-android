@@ -37,6 +37,7 @@ import org.linphone.databinding.DialogAssistantAcceptConditionsAndPolicyBinding
 import org.linphone.databinding.DialogAssistantCreateAccountConfirmPhoneNumberBinding
 import org.linphone.databinding.DialogCallConfirmTransferBinding
 import org.linphone.databinding.DialogCancelContactChangesBinding
+import org.linphone.databinding.DialogCallRecordingBinding
 import org.linphone.databinding.DialogCancelMeetingBinding
 import org.linphone.databinding.DialogCleanDebugLogsBinding
 import org.linphone.databinding.DialogConfirmTurningOnVfsBinding
@@ -64,6 +65,7 @@ import org.linphone.ui.assistant.model.AcceptConditionsAndPolicyDialogModel
 import org.linphone.ui.call.model.ZrtpAlertDialogModel
 import org.linphone.ui.call.model.ZrtpSasConfirmationDialogModel
 import org.linphone.ui.main.contacts.model.ContactTrustDialogModel
+import org.linphone.ui.main.history.model.CallRecordingDialogModel
 import org.linphone.ui.main.contacts.model.NumberOrAddressPickerDialogModel
 import org.linphone.ui.main.model.GroupSetOrEditSubjectDialogModel
 import androidx.core.graphics.drawable.toDrawable
@@ -461,6 +463,24 @@ class DialogUtils {
                 false
             )
             binding.viewModel = viewModel
+
+            return getDialog(context, binding)
+        }
+
+        @UiThread
+        fun getCallRecordingDialog(
+            context: Context,
+            lifecycleOwner: LifecycleOwner?,
+            viewModel: CallRecordingDialogModel
+        ): Dialog {
+            val binding: DialogCallRecordingBinding = DataBindingUtil.inflate(
+                LayoutInflater.from(context),
+                R.layout.dialog_call_recording,
+                null,
+                false
+            )
+            binding.viewModel = viewModel
+            binding.lifecycleOwner = lifecycleOwner
 
             return getDialog(context, binding)
         }

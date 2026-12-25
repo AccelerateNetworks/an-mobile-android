@@ -205,6 +205,21 @@
 
     </fragment>
 
+    <fragment
+        android:id="@+id/voicemailListFragment"
+        android:name="org.linphone.ui.main.voicemail.fragment.VoicemailListFragment"
+        android:label="VoicemailListFragment"
+        tools:layout="@layout/voicemail_list_fragment" />
+
+    <action
+        android:id="@+id/action_global_voicemailListFragment"
+        app:destination="@id/voicemailListFragment"
+        app:enterAnim="@anim/slide_in_right"
+        app:exitAnim="@anim/slide_out_left"
+        app:popEnterAnim="@anim/slide_in_left"
+        app:popExitAnim="@anim/slide_out_right"
+        app:launchSingleTop="true"/>
+
     <action
         android:id="@+id/action_global_recordingsListFragment"
         app:destination="@id/recordingsListFragment"

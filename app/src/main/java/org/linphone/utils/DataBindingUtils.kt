@@ -25,6 +25,7 @@ import android.graphics.PorterDuff
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.TextureView
@@ -34,6 +35,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.SeekBar
+import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.DimenRes
@@ -671,4 +673,19 @@ interface TouchListener {
     fun onPressed(view: View): Boolean
 
     fun onReleased(view: View): Boolean
+}
+
+/**
+ * Text size in sp that follows the system font scale up to [maxFontScale] times its size, so keypad
+ * keys grow for large text settings but the whole keypad still fits the screen. Short screens
+ * (360x640dp class phones) get half the extra growth.
+ */
+@BindingAdapter("textSizeSp", "maxFontScale")
+fun TextView.setTextSizeWithMaxFontScale(sizeSp: Float, maxFontScale: Float) {
+    val metrics = resources.displayMetrics
+    val scaled = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sizeSp, metrics)
+    val shortScreen = resources.configuration.screenHeightDp in 1 until 700
+    val maxScale = if (shortScreen) 1f + (maxFontScale - 1f) / 2f else maxFontScale
+    val cap = sizeSp * metrics.density * maxScale
+    setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(scaled, cap))
 }

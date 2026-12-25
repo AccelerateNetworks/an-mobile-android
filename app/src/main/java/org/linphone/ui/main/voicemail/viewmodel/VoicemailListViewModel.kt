@@ -62,6 +62,7 @@ class VoicemailListViewModel : GenericViewModel() {
 
     private var player: MediaPlayer? = null
     private var playing: VoicemailModel? = null
+    private var playerPrepared = false
     private val handler = Handler(Looper.getMainLooper())
     private val progressTick = object : Runnable {
         override fun run() {
@@ -199,6 +200,8 @@ class VoicemailListViewModel : GenericViewModel() {
     fun togglePlay(model: VoicemailModel) {
         if (playing == model && player != null) {
             val p = player!!
+            // still preparing: the tap that started it is enough
+            if (!playerPrepared) return
             if (p.isPlaying) {
                 p.pause()
                 model.isPlaying.value = false
@@ -233,6 +236,7 @@ class VoicemailListViewModel : GenericViewModel() {
         }
     }
 
+    // prepared off the main thread: a 5 minute message held it about 100 ms with prepare()
     @UiThread
     private fun startPlayback(model: VoicemailModel, file: File) {
         val p = MediaPlayer()
@@ -249,19 +253,34 @@ class VoicemailListViewModel : GenericViewModel() {
                 model.progress.value = 1000
                 stopPlayback()
             }
-            p.prepare()
-            p.start()
+            p.setOnPreparedListener {
+                if (player !== p) return@setOnPreparedListener
+                playerPrepared = true
+                Log.i("$TAG Playing voicemail [${model.id}] (${p.duration} ms)")
+                p.start()
+                model.isPlaying.value = true
+                handler.post(progressTick)
+            }
+            p.setOnErrorListener { _, what, extra ->
+                Log.e("$TAG Failed to play voicemail: $what/$extra")
+                if (player === p) {
+                    stopPlayback()
+                    showRedToast(R.string.voicemail_error_playback, R.drawable.warning_circle)
+                }
+                true
+            }
+            player = p
+            playing = model
+            p.prepareAsync()
         } catch (e: Exception) {
             Log.e("$TAG Failed to play voicemail: $e")
+            if (player === p) {
+                player = null
+                playing = null
+            }
             p.release()
             showRedToast(R.string.voicemail_error_playback, R.drawable.warning_circle)
-            return
         }
-        Log.i("$TAG Playing voicemail [${model.id}] (${p.duration} ms)")
-        player = p
-        playing = model
-        model.isPlaying.value = true
-        handler.post(progressTick)
     }
 
     @UiThread
@@ -272,6 +291,7 @@ class VoicemailListViewModel : GenericViewModel() {
             it.release()
         }
         player = null
+        playerPrepared = false
         playing?.isPlaying?.value = false
         playing = null
     }

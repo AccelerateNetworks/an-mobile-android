@@ -39,8 +39,9 @@ import org.linphone.core.tools.Log
  * account adds a test account with registration off (never registers anywhere); url/token/days
  * are written to [app] history_api_url/history_api_token/history_sync_days; reset_cursors makes the
  * next sync fetch the last days again (to check the import skips what is already stored); sync runs a sync now;
- * probe measures for that many seconds how long work posted to the core thread waits (every 100 ms) and logs
- * the longest wait and how many waited over 250 ms ("[History Debug] Core thread probe"); set writes one config
+ * probe measures for that many seconds how long work posted to the core thread and to the main thread waits
+ * (every 100 ms) and logs the longest wait and how many waited over 250 ms ("[History Debug] Core thread probe",
+ * "Main thread probe"); set writes one config
  * value (e.g. misc/contacts-vcard-list=http://10.0.2.2:8790/app/an_directory/x.php to point the directory at a mock;
  * the Core reads it on its next start).
  */
@@ -50,6 +51,11 @@ class HistoryDebugReceiver : BroadcastReceiver() {
     }
 
     private fun probeCoreThread(seconds: Int) {
+        probe("Main thread probe", seconds) { coreContext.postOnMainThread(it) }
+        probe("Core thread probe", seconds) { r -> coreContext.postOnCoreThread { r() } }
+    }
+
+    private fun probe(name: String, seconds: Int, post: (() -> Unit) -> Unit) {
         Thread({
             val end = SystemClock.elapsedRealtime() + seconds * 1000L
             var max = 0L
@@ -59,7 +65,7 @@ class HistoryDebugReceiver : BroadcastReceiver() {
                 val posted = SystemClock.elapsedRealtime()
                 val latch = CountDownLatch(1)
                 var waited = 0L
-                coreContext.postOnCoreThread {
+                post {
                     waited = SystemClock.elapsedRealtime() - posted
                     latch.countDown()
                 }
@@ -68,12 +74,12 @@ class HistoryDebugReceiver : BroadcastReceiver() {
                 if (waited > max) max = waited
                 if (waited > 250) {
                     over++
-                    Log.w("$TAG Core thread probe: waited [$waited] ms")
+                    Log.w("$TAG $name: waited [$waited] ms")
                 }
                 Thread.sleep(100)
             }
-            Log.i("$TAG Core thread probe: [$samples] samples, longest wait [$max] ms, [$over] over 250 ms")
-        }, "Core probe").start()
+            Log.i("$TAG $name: [$samples] samples, longest wait [$max] ms, [$over] over 250 ms")
+        }, name).start()
     }
 
     override fun onReceive(context: Context, intent: Intent) {

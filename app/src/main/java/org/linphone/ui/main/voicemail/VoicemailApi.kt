@@ -26,6 +26,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import org.json.JSONObject
+import org.linphone.BuildConfig
 import org.linphone.core.Config
 
 /**
@@ -44,7 +45,9 @@ class VoicemailApi(private val url: String, private val token: String) {
         fun fromConfig(config: Config): VoicemailApi? {
             val url = config.getString("app", "voicemail_api_url", "").orEmpty().trim()
             val token = config.getString("app", "voicemail_api_token", "").orEmpty().trim()
-            if (!url.startsWith("https://") || !Regex("^[0-9a-fA-F]{64}$").matches(token)) return null
+            // plain http only for the local mock server in debug builds
+            val schemeOk = url.startsWith("https://") || (BuildConfig.DEBUG && url.startsWith("http://"))
+            if (!schemeOk || !Regex("^[0-9a-fA-F]{64}$").matches(token)) return null
             return VoicemailApi(url, token)
         }
 

@@ -230,6 +230,7 @@ class ContactsManager
 
         @WorkerThread
         override fun onContactCreated(friendList: FriendList, linphoneFriend: Friend) {
+            invalidatePhoneNumberIndex()
             for (address in linphoneFriend.addresses) {
                 removeUnknownAddressFromMap(address)
             }
@@ -237,6 +238,7 @@ class ContactsManager
 
         @WorkerThread
         override fun onContactDeleted(friendList: FriendList, linphoneFriend: Friend) {
+            invalidatePhoneNumberIndex()
             for (address in linphoneFriend.addresses) {
                 removeKnownAddressFromMap(address)
             }
@@ -248,6 +250,7 @@ class ContactsManager
             newFriend: Friend,
             oldFriend: Friend
         ) {
+            invalidatePhoneNumberIndex()
             for (address in oldFriend.addresses) {
                 removeKnownAddressFromMap(address)
             }
@@ -263,6 +266,7 @@ class ContactsManager
             message: String?
         ) {
             Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] sync status changed to [$status]")
+            invalidatePhoneNumberIndex()
             when (status) {
                 FriendList.SyncStatus.Successful -> {
                     if (friendList.type == FriendList.Type.VCard4) {
@@ -283,12 +287,14 @@ class ContactsManager
         @WorkerThread
         override fun onFriendListCreated(core: Core, friendList: FriendList) {
             Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] created")
+            invalidatePhoneNumberIndex()
             friendList.addListener(friendListListener)
         }
 
         @WorkerThread
         override fun onFriendListRemoved(core: Core, friendList: FriendList) {
             Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] removed")
+            invalidatePhoneNumberIndex()
             friendList.removeListener(friendListListener)
         }
 
@@ -392,6 +398,7 @@ class ContactsManager
 
     @WorkerThread
     fun newContactAdded(friend: Friend) {
+        invalidatePhoneNumberIndex()
         for (sipAddress in friend.addresses) {
             newContactAddedWithSipUri(friend, sipAddress)
         }
@@ -444,6 +451,7 @@ class ContactsManager
 
     @WorkerThread
     fun notifyContactsListChanged() {
+        invalidatePhoneNumberIndex()
         for (listener in listeners) {
             listener.onContactsLoaded()
         }
@@ -468,6 +476,45 @@ class ContactsManager
      * an exact match misses the contact for one of them (#36). Try the other spellings, both as
      * phone numbers and as the username of a SIP address saved on the contact.
      */
+    // Phone number (E.164 and plain digits) -> first friend holding it, over all friend lists in the Core's order.
+    // Core.findFriendByPhoneNumber() walks and normalizes every number of every friend on each call: with a
+    // 1,000 entry directory, the conversations list (one lookup and up to three variants per unknown number) held
+    // the core thread for 17 s. Built on first use, dropped whenever contacts or friend lists change.
+    private var phoneNumberIndex: HashMap<String, Friend>? = null
+
+    @WorkerThread
+    private fun invalidatePhoneNumberIndex() {
+        phoneNumberIndex = null
+    }
+
+    @WorkerThread
+    private fun phoneNumberKeys(number: String, account: Account): List<String> {
+        val digits = number.filter { it.isDigit() || it == '+' }
+        val e164 = PhoneNumberUtils.getE164(number, account)
+        return listOfNotNull(digits.takeIf { it.isNotEmpty() }, e164?.takeIf { it != digits })
+    }
+
+    /** Same answer as Core.findFriendByPhoneNumber(), from the index; null without a default account. */
+    @WorkerThread
+    private fun findFriendByPhoneNumberIndexed(number: String): Friend? {
+        val account = LinphoneUtils.getDefaultAccount() ?: return coreContext.core.findFriendByPhoneNumber(number)
+        val index = phoneNumberIndex ?: HashMap<String, Friend>().also { built ->
+            for (list in coreContext.core.friendsLists) {
+                for (friend in list.friends) {
+                    for (phone in friend.phoneNumbers) {
+                        for (key in phoneNumberKeys(phone, account)) built.putIfAbsent(key, friend)
+                    }
+                }
+            }
+            phoneNumberIndex = built
+            Log.i("$TAG Phone number index built with [${built.size}] key(s)")
+        }
+        for (key in phoneNumberKeys(number, account)) {
+            index[key]?.let { return it }
+        }
+        return null
+    }
+
     @WorkerThread
     private fun findContactByPhoneNumberVariants(address: Address, username: String): Friend? {
         val account = LinphoneUtils.getDefaultAccount() ?: return null
@@ -476,7 +523,7 @@ class ContactsManager
         if (e164.startsWith("+1")) variants.add(e164.removePrefix("+1"))
         variants.remove(username)
         for (variant in variants) {
-            val byNumber = coreContext.core.findFriendByPhoneNumber(variant)
+            val byNumber = findFriendByPhoneNumberIndexed(variant)
             if (byNumber != null) {
                 Log.i("$TAG Found friend [${byNumber.name}] using phone number variant [$variant] of [$username]")
                 return byNumber
@@ -527,7 +574,7 @@ class ContactsManager
 
         return if (!username.isNullOrEmpty() && (username.startsWith("+") || username.isDigitsOnly())) {
             Log.i("$TAG Looking for friend using phone number [$username]")
-            val foundUsingPhoneNumber = coreContext.core.findFriendByPhoneNumber(username)
+            val foundUsingPhoneNumber = findFriendByPhoneNumberIndexed(username)
                 ?: findContactByPhoneNumberVariants(address, username)
             if (foundUsingPhoneNumber != null) {
                 Log.i("$TAG Found friend [${foundUsingPhoneNumber.name}] matching phone number [$username]")

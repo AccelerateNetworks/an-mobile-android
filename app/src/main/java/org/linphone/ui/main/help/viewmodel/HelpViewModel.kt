@@ -131,6 +131,8 @@ class HelpViewModel
             info: String
         ) {
             Log.i("$TAG Logs upload state changed [$state]")
+            // an automatic upload (AutoLogUploader) finishing while Help is open must not open the share sheet
+            if (logsUploadInProgress.value != true) return
             if (state == Core.LogCollectionUploadState.Delivered) {
                 logsUploadInProgress.postValue(false)
                 uploadDebugLogsFinishedEvent.postValue(Event(info))

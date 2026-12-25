@@ -19,27 +19,29 @@
             android:id="@+id/avatar"
             android:layout_width="@dimen/avatar_in_call_size"
             android:layout_height="@dimen/avatar_in_call_size"
-            android:layout_marginBottom="@dimen/call_main_actions_menu_height"
+            android:layout_marginBottom="8dp"
             layout="@layout/contact_avatar_huge"
             bind:model="@{viewModel.contact}"
             app:layout_constraintHorizontal_chainStyle="packed"
             app:layout_constraintEnd_toStartOf="@id/name_address"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/call_direction_label"
-            app:layout_constraintBottom_toBottomOf="parent" />
+            app:layout_constraintBottom_toTopOf="@id/quick_reply"
+            app:layout_goneMarginBottom="8dp" />
 
         <LinearLayout
             android:id="@+id/name_address"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/call_main_actions_menu_height"
+            android:layout_marginBottom="8dp"
             android:layout_marginStart="30dp"
             android:orientation="vertical"
             android:gravity="center"
             app:layout_constraintStart_toEndOf="@id/avatar"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toBottomOf="@id/call_direction_label"
-            app:layout_constraintBottom_toBottomOf="parent">
+            app:layout_constraintBottom_toTopOf="@id/quick_reply"
+            app:layout_goneMarginBottom="8dp">
 
             <androidx.appcompat.widget.AppCompatTextView
                 style="@style/default_text_style_300"
@@ -106,6 +108,32 @@
             app:layout_constraintStart_toEndOf="@id/call_direction_icon"
             app:layout_constraintTop_toTopOf="parent"/>
 
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style_700"
+            android:id="@+id/quick_reply"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:gravity="center"
+            android:drawableStart="@drawable/chat_teardrop_text"
+            android:drawablePadding="8dp"
+            android:background="@drawable/shape_squircle_in_call_button_background"
+            android:text="@string/call_action_reply_with_message"
+            android:contentDescription="@string/call_quick_reply_title"
+            android:textColor="@color/bc_white"
+            android:textSize="14sp"
+            android:onClick="@{() -> viewModel.openQuickReplyMenu()}"
+            android:visibility="@{viewModel.canQuickReplyWithMessage ? View.VISIBLE : View.GONE, default=gone}"
+            app:drawableTint="@color/bc_white"
+            app:layout_constraintBottom_toTopOf="@id/bottom_bar"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
+
         <include
             bind:viewModel="@{viewModel}"
             android:id="@+id/bottom_bar"
@@ -140,7 +168,8 @@
             android:textColor="@color/bc_white"
             android:textSize="14sp"
             android:visibility="@{viewModel.isIncomingEarlyMedia ? View.VISIBLE : View.GONE, default=gone}"
-            app:layout_constraintBottom_toTopOf="@id/bottom_bar"
+            app:layout_constraintBottom_toTopOf="@id/quick_reply"
+            app:layout_goneMarginBottom="5dp"
             app:layout_constraintStart_toStartOf="parent" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>

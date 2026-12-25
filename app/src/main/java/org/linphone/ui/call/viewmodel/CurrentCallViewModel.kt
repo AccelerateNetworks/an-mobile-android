@@ -40,12 +40,14 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.contacts.ContactsManager.ContactsListener
+import org.linphone.core.Account
 import org.linphone.core.Address
 import org.linphone.core.AudioDevice
 import org.linphone.core.Call
 import org.linphone.core.CallListenerStub
 import org.linphone.core.CallStats
 import org.linphone.core.ChatMessage
+import org.linphone.core.ChatMessageListenerStub
 import org.linphone.core.ChatRoom
 import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.ConferenceParams
@@ -66,6 +68,7 @@ import org.linphone.ui.main.history.model.NumpadModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioUtils
 import org.linphone.utils.Event
+import org.linphone.utils.IncomingCallQuickReplyHelper
 import org.linphone.utils.LinphoneUtils
 
 class CurrentCallViewModel
@@ -269,6 +272,18 @@ class CurrentCallViewModel
 
     val isScreenLocked = MutableLiveData<Boolean>()
 
+    // Incoming call quick reply SMS
+
+    val canQuickReplyWithMessage = MutableLiveData(false)
+
+    val activeIncomingCallKey = MutableLiveData<String?>(null)
+
+    val showQuickReplyBottomSheetEvent: MutableLiveData<Event<Pair<String, List<String>>>> by lazy {
+        MutableLiveData()
+    }
+
+    private var quickReplySentCallKey: String? = null
+
     lateinit var currentCall: Call
 
     private val contactsListener = object : ContactsListener {
@@ -408,6 +423,7 @@ class CurrentCallViewModel
             isPaused.postValue(isCallPaused())
             isPausedByRemote.postValue(call.state == Call.State.PausedByRemote)
             canBePaused.postValue(canCallBePaused())
+            updateQuickReplyAvailability(call)
         }
 
         @WorkerThread
@@ -643,6 +659,178 @@ class CurrentCallViewModel
                 Log.e("$TAG No call to decline!")
                 finishActivityEvent.postValue(Event(true))
             }
+        }
+    }
+
+    @UiThread
+    fun openQuickReplyMenu() {
+        if (canQuickReplyWithMessage.value != true) return
+        val defaults = listOf(
+            AppUtils.getString(R.string.call_quick_reply_default_1),
+            AppUtils.getString(R.string.call_quick_reply_default_2),
+            AppUtils.getString(R.string.call_quick_reply_default_3),
+            AppUtils.getString(R.string.call_quick_reply_default_4)
+        )
+        coreContext.postOnCoreThread {
+            if (!::currentCall.isInitialized) return@postOnCoreThread
+            val call = currentCall
+            if (call.dir != Call.Dir.Incoming || !LinphoneUtils.isCallIncoming(call.state)) {
+                canQuickReplyWithMessage.postValue(false)
+                activeIncomingCallKey.postValue(null)
+                return@postOnCoreThread
+            }
+            val callKey = IncomingCallQuickReplyHelper.callTargetKey(
+                call.callLog.callId,
+                System.identityHashCode(call)
+            )
+            val replies = corePreferences.getQuickReplyMessages(defaults)
+            activeIncomingCallKey.postValue(callKey)
+            showQuickReplyBottomSheetEvent.postValue(Event(Pair(callKey, replies)))
+        }
+    }
+
+    @UiThread
+    fun declineWithQuickReply(targetCallKey: String, rawMessage: String) {
+        val sanitized = IncomingCallQuickReplyHelper.sanitizeMessage(rawMessage) ?: return
+        if (targetCallKey.isEmpty()) return
+
+        coreContext.postOnCoreThread { core ->
+            if (targetCallKey == quickReplySentCallKey) {
+                Log.w("$TAG Quick reply already sent for call [$targetCallKey], ignoring duplicate tap")
+                return@postOnCoreThread
+            }
+
+            val call = core.calls.find {
+                IncomingCallQuickReplyHelper.callTargetKey(
+                    it.callLog.callId,
+                    System.identityHashCode(it)
+                ) == targetCallKey
+            }
+            if (call == null || call.dir != Call.Dir.Incoming || !LinphoneUtils.isCallIncoming(call.state)) {
+                Log.w("$TAG Target incoming call [$targetCallKey] is no longer ringing, aborting quick reply")
+                return@postOnCoreThread
+            }
+
+            val localAccount = resolveIncomingCallAccount(call)
+            val localIdentity = localAccount?.params?.identityAddress ?: call.callLog.localAddress
+            val remoteAddress = call.callLog.remoteAddress
+            val isConference = call.conference != null || LinphoneUtils.getConferenceInfoIfAny(call) != null
+            val replyable = IncomingCallQuickReplyHelper.isReplyableRemotePeer(
+                rawUsername = remoteAddress.username,
+                rawDomain = remoteAddress.domain,
+                isConference = isConference,
+                isChatDisabled = corePreferences.disableChat,
+                accountDomain = localAccount?.params?.domain,
+                isEncryptionMandatory = localAccount?.params?.instantMessagingEncryptionMandatory == true,
+                isCallIncoming = true
+            )
+            if (!replyable) {
+                Log.w("$TAG Caller [${remoteAddress.asStringUriOnly()}] is not eligible for quick reply")
+                showRedToast(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle)
+                return@postOnCoreThread
+            }
+
+            val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(
+                remoteAddress,
+                call.conference,
+                localAccount
+            )
+            if (params == null) {
+                Log.e("$TAG Unable to build chat room params for quick reply to [${remoteAddress.asStringUriOnly()}]")
+                showRedToast(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle)
+                return@postOnCoreThread
+            }
+
+            val peerAddress = LinphoneUtils.getChatPeerAddress(remoteAddress, localAccount)
+            val participants = arrayOf(peerAddress)
+            val chatRoom = LinphoneUtils.searchOneToOneChatRoom(core, params, localIdentity, participants)
+                ?: core.createChatRoom(params, participants)
+            if (chatRoom == null) {
+                Log.e("$TAG Failed to find or create conversation for quick reply to [${peerAddress.asStringUriOnly()}]")
+                showRedToast(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle)
+                return@postOnCoreThread
+            }
+
+            quickReplySentCallKey = targetCallKey
+            canQuickReplyWithMessage.postValue(false)
+            activeIncomingCallKey.postValue(null)
+
+            val dispatchMessage: (ChatRoom) -> Unit = { room ->
+                val message = room.createMessageFromUtf8(sanitized)
+                message.addListener(object : ChatMessageListenerStub() {
+                    @WorkerThread
+                    override fun onMsgStateChanged(msg: ChatMessage, state: ChatMessage.State?) {
+                        when (state) {
+                            ChatMessage.State.Delivered,
+                            ChatMessage.State.DeliveredToUser,
+                            ChatMessage.State.Displayed -> {
+                                msg.removeListener(this)
+                                Log.i("$TAG Quick reply delivered with state [$state]")
+                                coreContext.showGreenToastEvent.postValue(
+                                    Event(Pair(R.string.call_quick_reply_sent_toast, R.drawable.chat_teardrop_text))
+                                )
+                            }
+                            ChatMessage.State.NotDelivered -> {
+                                msg.removeListener(this)
+                                Log.e("$TAG Quick reply failed to deliver!")
+                                coreContext.showRedToastEvent.postValue(
+                                    Event(Pair(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle))
+                                )
+                            }
+                            else -> {}
+                        }
+                    }
+                })
+                message.send()
+                coreContext.showGreenToastEvent.postValue(
+                    Event(Pair(R.string.call_quick_reply_sending_toast, R.drawable.chat_teardrop_text))
+                )
+            }
+
+            if (chatRoom.state == ChatRoom.State.Created) {
+                Log.i("$TAG Sending quick reply to [${peerAddress.asStringUriOnly()}]")
+                dispatchMessage(chatRoom)
+            } else {
+                Log.i("$TAG Waiting for async chat room creation before sending quick reply")
+                var completed = false
+                val roomListener = object : ChatRoomListenerStub() {
+                    @WorkerThread
+                    override fun onStateChanged(room: ChatRoom, newState: ChatRoom.State?) {
+                        if (completed) return
+                        when (room.state) {
+                            ChatRoom.State.Created -> {
+                                completed = true
+                                room.removeListener(this)
+                                Log.i("$TAG Async chat room created, sending quick reply")
+                                dispatchMessage(room)
+                            }
+                            ChatRoom.State.CreationFailed, ChatRoom.State.Terminated -> {
+                                completed = true
+                                room.removeListener(this)
+                                Log.e("$TAG Async chat room creation failed for quick reply")
+                                coreContext.showRedToastEvent.postValue(
+                                    Event(Pair(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle))
+                                )
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+                chatRoom.addListener(roomListener)
+                coreContext.postOnCoreThreadDelayed({
+                    if (!completed) {
+                        completed = true
+                        chatRoom.removeListener(roomListener)
+                        Log.e("$TAG Timed out waiting for chat room creation for quick reply")
+                        coreContext.showRedToastEvent.postValue(
+                            Event(Pair(R.string.call_quick_reply_failed_toast, R.drawable.warning_circle))
+                        )
+                    }
+                }, 15_000L)
+            }
+
+            terminatedByUser = true
+            coreContext.terminateCall(call)
         }
     }
 
@@ -1188,6 +1376,7 @@ class CurrentCallViewModel
         isPaused.postValue(isCallPaused())
         isPausedByRemote.postValue(state == Call.State.PausedByRemote)
         canBePaused.postValue(canCallBePaused())
+        updateQuickReplyAvailability(call)
 
         val address = call.callLog.remoteAddress
 
@@ -1470,6 +1659,42 @@ class CurrentCallViewModel
             operationInProgress.postValue(false)
             showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
         }
+    }
+
+    @WorkerThread
+    private fun resolveIncomingCallAccount(call: Call): Account? {
+        return call.params.account
+            ?: LinphoneUtils.getAccountForAddress(call.callLog.localAddress)
+            ?: LinphoneUtils.getAccountForAddress(call.callLog.toAddress)
+            ?: LinphoneUtils.getDefaultAccount()
+    }
+
+    @WorkerThread
+    private fun updateQuickReplyAvailability(call: Call) {
+        val isIncoming = call.dir == Call.Dir.Incoming && LinphoneUtils.isCallIncoming(call.state)
+        val localAccount = resolveIncomingCallAccount(call)
+        val isConference = call.conference != null || LinphoneUtils.getConferenceInfoIfAny(call) != null
+        val remoteAddress = call.callLog.remoteAddress
+        val eligible = IncomingCallQuickReplyHelper.isReplyableRemotePeer(
+            rawUsername = remoteAddress.username,
+            rawDomain = remoteAddress.domain,
+            isConference = isConference,
+            isChatDisabled = corePreferences.disableChat,
+            accountDomain = localAccount?.params?.domain,
+            isEncryptionMandatory = localAccount?.params?.instantMessagingEncryptionMandatory == true,
+            isCallIncoming = isIncoming
+        )
+        canQuickReplyWithMessage.postValue(eligible)
+        activeIncomingCallKey.postValue(
+            if (eligible) {
+                IncomingCallQuickReplyHelper.callTargetKey(
+                    call.callLog.callId,
+                    System.identityHashCode(call)
+                )
+            } else {
+                null
+            }
+        )
     }
 
     @WorkerThread

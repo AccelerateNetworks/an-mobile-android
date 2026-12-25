@@ -64,6 +64,7 @@ import org.linphone.ui.call.fragment.ActiveCallFragmentDirections
 import org.linphone.ui.call.fragment.AudioDevicesMenuDialogFragment
 import org.linphone.ui.call.fragment.CallsListFragmentDirections
 import org.linphone.ui.call.fragment.IncomingCallFragmentDirections
+import org.linphone.ui.call.fragment.IncomingCallQuickReplyDialogFragment
 import org.linphone.ui.call.fragment.OutgoingCallFragmentDirections
 import org.linphone.ui.call.model.AudioDeviceModel
 import org.linphone.ui.call.viewmodel.CallsViewModel
@@ -191,6 +192,12 @@ class CallActivity : GenericActivity() {
             }
         }
 
+        callViewModel.showQuickReplyBottomSheetEvent.observe(this) {
+            it.consume { (callKey, replies) ->
+                showQuickReplyMenu(callKey, replies)
+            }
+        }
+
         callViewModel.conferenceModel.showLayoutMenuEvent.observe(this) {
             it.consume {
                 showConferenceLayoutMenu()
@@ -219,6 +226,12 @@ class CallActivity : GenericActivity() {
                     getString(R.string.call_transfer_failed_toast),
                     R.drawable.warning_circle
                 )
+            }
+        }
+
+        coreContext.showGreenToastEvent.observe(this) {
+            it.consume { pair ->
+                showGreenToast(getString(pair.first), pair.second)
             }
         }
 
@@ -613,6 +626,23 @@ class CallActivity : GenericActivity() {
     private fun showAudioRoutesMenu(devicesList: List<AudioDeviceModel>) {
         val modalBottomSheet = AudioDevicesMenuDialogFragment(devicesList)
         modalBottomSheet.show(supportFragmentManager, AudioDevicesMenuDialogFragment.TAG)
+        bottomSheetDialog = modalBottomSheet
+    }
+
+    private fun showQuickReplyMenu(callKey: String, replies: List<String>) {
+        bottomSheetDialog?.dismissAllowingStateLoss()
+        val allowCustom = callViewModel.isScreenLocked.value != true
+        val modalBottomSheet = IncomingCallQuickReplyDialogFragment.newInstance(
+            callKey,
+            replies,
+            allowCustom
+        )
+        modalBottomSheet.onDismissCallback = {
+            if (bottomSheetDialog === modalBottomSheet) {
+                bottomSheetDialog = null
+            }
+        }
+        modalBottomSheet.show(supportFragmentManager, IncomingCallQuickReplyDialogFragment.TAG)
         bottomSheetDialog = modalBottomSheet
     }
 

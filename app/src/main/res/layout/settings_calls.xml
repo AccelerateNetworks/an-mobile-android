@@ -277,6 +277,27 @@
             app:layout_constraintTop_toBottomOf="@id/enable_vu_meters_switch" />
 
         <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/quick_reply_messages"
+            style="@style/settings_title_style"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/squircle_transparent_button_background"
+            android:drawableEnd="@drawable/caret_right"
+            android:drawableTint="?attr/color_main2_600"
+            android:onClick="@{() -> viewModel.openQuickReplySettings()}"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="@string/settings_calls_quick_reply_messages_title"
+            android:visibility="@{viewModel.showConversationsSettings ? View.VISIBLE : View.GONE}"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintHorizontal_bias="0.0"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/change_ringtone" />
+
+        <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"
             android:id="@+id/advanced_call_settings"
             android:onClick="@{advancedCallSettingsClickListener}"
@@ -295,7 +316,7 @@
             app:layout_constraintHorizontal_bias="1"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/change_ringtone"/>
+            app:layout_constraintTop_toBottomOf="@id/quick_reply_messages"/>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

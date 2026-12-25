@@ -458,15 +458,17 @@ class LinphoneUtils {
         }
 
         @WorkerThread
-        fun isEndToEndEncryptedChatAvailable(core: Core): Boolean {
+        fun isEndToEndEncryptedChatAvailable(core: Core, account: Account? = null): Boolean {
+            val targetAccount = account ?: core.defaultAccount
             return core.isLimeX3DhEnabled &&
-                core.defaultAccount?.params?.limeServerUrl != null &&
-                core.defaultAccount?.params?.conferenceFactoryUri != null
+                targetAccount?.params?.limeServerUrl != null &&
+                targetAccount.params.conferenceFactoryUri != null
         }
 
         @WorkerThread
-        fun isGroupChatAvailable(core: Core): Boolean {
-            return core.defaultAccount?.params?.conferenceFactoryUri != null
+        fun isGroupChatAvailable(core: Core, account: Account? = null): Boolean {
+            val targetAccount = account ?: core.defaultAccount
+            return targetAccount?.params?.conferenceFactoryUri != null
         }
 
         @WorkerThread
@@ -573,25 +575,29 @@ class LinphoneUtils {
         }
 
         @WorkerThread
-        fun getChatRoomParamsForOneToOneConversationWithAddress(address: Address, conference: Conference? = null): ConferenceParams? {
-            val account = getDefaultAccount() ?: return null
+        fun getChatRoomParamsForOneToOneConversationWithAddress(
+            address: Address,
+            conference: Conference? = null,
+            account: Account? = null
+        ): ConferenceParams? {
+            val resolvedAccount = account ?: getDefaultAccount() ?: return null
 
             val params = coreContext.core.createConferenceParams(conference)
             params.isChatEnabled = true
             params.isGroupEnabled = false
-            params.account = account
+            params.account = resolvedAccount
             params.subject = AppUtils.getString(R.string.conversation_one_to_one_hidden_subject)
             val chatParams = params.chatParams ?: return null
 
-            val sameDomain = address.domain == corePreferences.defaultDomain && address.domain == account.params.domain
-            if (account.params.instantMessagingEncryptionMandatory && sameDomain) {
+            val sameDomain = address.domain == corePreferences.defaultDomain && address.domain == resolvedAccount.params.domain
+            if (resolvedAccount.params.instantMessagingEncryptionMandatory && sameDomain) {
                 chatParams.backend = ChatRoom.Backend.FlexisipChat
                 params.securityLevel = Conference.SecurityLevel.EndToEnd
-            } else if (!account.params.instantMessagingEncryptionMandatory) {
-                if (isEndToEndEncryptedChatAvailable(coreContext.core)) {
+            } else if (!resolvedAccount.params.instantMessagingEncryptionMandatory) {
+                if (isEndToEndEncryptedChatAvailable(coreContext.core, resolvedAccount)) {
                     chatParams.backend = ChatRoom.Backend.FlexisipChat
                     params.securityLevel = Conference.SecurityLevel.EndToEnd
-                } else if (isGroupChatAvailable(coreContext.core)) {
+                } else if (isGroupChatAvailable(coreContext.core, resolvedAccount)) {
                     chatParams.backend = ChatRoom.Backend.FlexisipChat
                     params.securityLevel = Conference.SecurityLevel.None
                 } else {

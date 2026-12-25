@@ -103,6 +103,8 @@ class SettingsViewModel
 
     val showRingtonePickerEvent = MutableLiveData<Event<Uri?>>()
 
+    val openQuickReplySettingsEvent = MutableLiveData<Event<List<String>>>()
+
     // Conversations settings
     val showConversationsSettings = MutableLiveData<Boolean>()
 
@@ -616,6 +618,36 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             core.ring = ringtone.toString()
             Log.i("$TAG Newly set ringtone is [${core.ring}]")
+        }
+    }
+
+    @UiThread
+    fun openQuickReplySettings() {
+        val defaults = listOf(
+            AppUtils.getString(R.string.call_quick_reply_default_1),
+            AppUtils.getString(R.string.call_quick_reply_default_2),
+            AppUtils.getString(R.string.call_quick_reply_default_3),
+            AppUtils.getString(R.string.call_quick_reply_default_4)
+        )
+        coreContext.postOnCoreThread {
+            val slots = corePreferences.getQuickReplySlotsForEdit(defaults)
+            openQuickReplySettingsEvent.postValue(Event(slots))
+        }
+    }
+
+    @UiThread
+    fun saveQuickReplyMessages(inputs: List<String?>) {
+        coreContext.postOnCoreThread {
+            corePreferences.setQuickReplyMessages(inputs)
+            showGreenToast(R.string.settings_calls_quick_reply_saved_toast, R.drawable.check)
+        }
+    }
+
+    @UiThread
+    fun resetQuickReplyMessages() {
+        coreContext.postOnCoreThread {
+            corePreferences.resetQuickReplyMessages()
+            showGreenToast(R.string.settings_calls_quick_reply_reset_toast, R.drawable.check)
         }
     }
 

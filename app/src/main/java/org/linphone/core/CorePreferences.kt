@@ -28,6 +28,7 @@ import java.io.File
 import java.io.FileOutputStream
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.contacts.ContactLoader.Companion.LINPHONE_ADDRESS_BOOK_FRIEND_LIST
+import org.linphone.utils.IncomingCallQuickReplyHelper
 
 class CorePreferences
     @UiThread
@@ -457,6 +458,64 @@ class CorePreferences
     @get:AnyThread
     val importNativeContacts: Boolean
         get() = config.getBool("app", "import_native_contacts", true)
+
+    @get:AnyThread
+    @set:AnyThread
+    var quickReplyMessagesCustomized: Boolean
+        get() = config.getBool("app", "quick_reply_messages_customized", false)
+        set(value) {
+            config.setBool("app", "quick_reply_messages_customized", value)
+        }
+
+    @AnyThread
+    fun getQuickReplySlot(index: Int): String {
+        if (index !in 0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT) {
+            return ""
+        }
+        return config.getString("app", "quick_reply_message_$index", "").orEmpty()
+    }
+
+    @AnyThread
+    fun getQuickReplyMessages(defaults: List<String>): List<String> {
+        val slots = (0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT).map {
+            getQuickReplySlot(it)
+        }
+        return IncomingCallQuickReplyHelper.resolveQuickReplies(
+            configuredSlots = slots,
+            defaults = defaults,
+            isCustomized = quickReplyMessagesCustomized
+        )
+    }
+
+    @AnyThread
+    fun getQuickReplySlotsForEdit(defaults: List<String>): List<String> {
+        return if (quickReplyMessagesCustomized) {
+            (0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT).map {
+                getQuickReplySlot(it)
+            }
+        } else {
+            (0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT).map { idx ->
+                defaults.getOrNull(idx).orEmpty()
+            }
+        }
+    }
+
+    @AnyThread
+    fun setQuickReplyMessages(inputs: List<String?>) {
+        val (hasCustom, normalized) = IncomingCallQuickReplyHelper.normalizeForStorage(inputs)
+        quickReplyMessagesCustomized = hasCustom
+        normalized.forEachIndexed { index, value ->
+            config.setString("app", "quick_reply_message_$index", value)
+        }
+    }
+
+    @AnyThread
+    fun resetQuickReplyMessages() {
+        quickReplyMessagesCustomized = false
+        for (index in 0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT) {
+            config.setString("app", "quick_reply_message_$index", "")
+        }
+    }
 
     @get:AnyThread
     val hideAssistantScanQrCode: Boolean

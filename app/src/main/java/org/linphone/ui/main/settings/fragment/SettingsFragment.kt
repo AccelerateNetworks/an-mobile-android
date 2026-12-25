@@ -24,14 +24,20 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputFilter
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.annotation.UiThread
+import androidx.appcompat.widget.AppCompatEditText
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.navGraphViewModels
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.linphone.R
 import org.linphone.compatibility.Compatibility
 import org.linphone.core.tools.Log
@@ -43,6 +49,7 @@ import org.linphone.ui.main.settings.viewmodel.SettingsViewModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.DialogUtils
 import org.linphone.utils.Event
+import org.linphone.utils.IncomingCallQuickReplyHelper
 import java.lang.Exception
 
 @UiThread
@@ -196,6 +203,12 @@ class SettingsFragment : GenericMainFragment() {
                     val toastMessage = getString(R.string.settings_calls_change_ringtone_picker_unavailable_toast)
                     (requireActivity() as GenericActivity).showRedToast(toastMessage, R.drawable.warning_circle)
                 }
+            }
+        }
+
+        viewModel.openQuickReplySettingsEvent.observe(viewLifecycleOwner) {
+            it.consume { slots ->
+                showQuickReplySettingsDialog(slots)
             }
         }
 
@@ -396,5 +409,55 @@ class SettingsFragment : GenericMainFragment() {
         }
 
         dialog.show()
+    }
+
+    private fun showQuickReplySettingsDialog(slots: List<String>) {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padTop = (12 * density).toInt()
+        val fieldMargin = (8 * density).toInt()
+
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padTop, padH, 0)
+        }
+        val fields = ArrayList<AppCompatEditText>(IncomingCallQuickReplyHelper.MAX_SLOT_COUNT)
+        for (index in 0 until IncomingCallQuickReplyHelper.MAX_SLOT_COUNT) {
+            val editText = AppCompatEditText(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = fieldMargin
+                }
+                hint = getString(R.string.settings_calls_quick_reply_slot_hint, index + 1)
+                setText(slots.getOrNull(index).orEmpty())
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                maxLines = 2
+                filters = arrayOf(InputFilter.LengthFilter(IncomingCallQuickReplyHelper.MAX_MESSAGE_LENGTH))
+            }
+            fields.add(editText)
+            container.addView(editText)
+        }
+
+        val scrollView = ScrollView(ctx).apply {
+            addView(container)
+        }
+
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.settings_calls_quick_reply_messages_title)
+            .setMessage(R.string.settings_calls_quick_reply_messages_subtitle)
+            .setView(scrollView)
+            .setPositiveButton(R.string.settings_calls_quick_reply_save) { _, _ ->
+                viewModel.saveQuickReplyMessages(fields.map { it.text?.toString() })
+            }
+            .setNeutralButton(R.string.settings_calls_quick_reply_reset_defaults) { _, _ ->
+                viewModel.resetQuickReplyMessages()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
     }
 }

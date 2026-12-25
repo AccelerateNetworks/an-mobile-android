@@ -170,7 +170,7 @@ class ContactsManager
         @WorkerThread
         override fun onPresenceReceived(friendList: FriendList, friends: Array<out Friend?>) {
             if (friendList.isSubscriptionBodyless) {
-                Log.i("$TAG Bodyless friendlist [${friendList.displayName}] presence received")
+                Log.i("$TAG Bodyless friendlist [${withoutQuery(friendList.displayName)}] presence received")
 
                 var atLeastOneFriendAdded = false
                 for (friend in friends) {
@@ -178,7 +178,7 @@ class ContactsManager
                         val address = friend.address
                         if (address != null) {
                             Log.i(
-                                "$TAG Newly discovered SIP Address [${address.asStringUriOnly()}] for friend [${friend.name}] in bodyless list [${friendList.displayName}]"
+                                "$TAG Newly discovered SIP Address [${address.asStringUriOnly()}] for friend [${friend.name}] in bodyless list [${withoutQuery(friendList.displayName)}]"
                             )
                             newContactAddedWithSipUri(friend, address)
                             atLeastOneFriendAdded = true
@@ -202,7 +202,7 @@ class ContactsManager
         ) {
             reloadPresenceContactsJob?.cancel()
             Log.d(
-                "$TAG Newly discovered SIP Address [$sipUri] for friend [${friend.name}] in list [${friendList.displayName}]"
+                "$TAG Newly discovered SIP Address [$sipUri] for friend [${friend.name}] in list [${withoutQuery(friendList.displayName)}]"
             )
             val address = Factory.instance().createAddress(sipUri)
             if (address != null) {
@@ -262,7 +262,7 @@ class ContactsManager
             status: FriendList.SyncStatus?,
             message: String?
         ) {
-            Log.i("$TAG Friend list [${friendList.displayName}] sync status changed to [$status]")
+            Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] sync status changed to [$status]")
             when (status) {
                 FriendList.SyncStatus.Successful -> {
                     if (friendList.type == FriendList.Type.VCard4) {
@@ -272,7 +272,7 @@ class ContactsManager
                     notifyContactsListChanged()
                 }
                 FriendList.SyncStatus.Failure -> {
-                    Log.e("$TAG Friend list [${friendList.displayName}] sync failed: $message")
+                    Log.e("$TAG Friend list [${withoutQuery(friendList.displayName)}] sync failed: $message")
                 }
                 else -> {}
             }
@@ -282,13 +282,13 @@ class ContactsManager
     private val coreListener: CoreListenerStub = object : CoreListenerStub() {
         @WorkerThread
         override fun onFriendListCreated(core: Core, friendList: FriendList) {
-            Log.i("$TAG Friend list [${friendList.displayName}] created")
+            Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] created")
             friendList.addListener(friendListListener)
         }
 
         @WorkerThread
         override fun onFriendListRemoved(core: Core, friendList: FriendList) {
-            Log.i("$TAG Friend list [${friendList.displayName}] removed")
+            Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] removed")
             friendList.removeListener(friendListListener)
         }
 
@@ -649,8 +649,17 @@ class ContactsManager
         loadContactsOnlyFromDefaultDirectory = corePreferences.fetchContactsFromDefaultDirectory
 
         core.addListener(coreListener)
+        // Provisioned directory lists (VCard4) whose URL is no longer misc/contacts-vcard-list (the server moved the
+        // directory, or a token changed) stay in the database and would keep stale or duplicate entries: remove them.
+        val directoryUri = core.config.getString("misc", "contacts-vcard-list", null)
+        for (list in core.friendsLists.toList()) {
+            if (list.type == FriendList.Type.VCard4 && !list.uri.isNullOrEmpty() && list.uri != directoryUri) {
+                Log.i("$TAG Removing stale directory list [${withoutQuery(list.uri)}]")
+                core.removeFriendList(list)
+            }
+        }
         for (list in core.friendsLists) {
-            Log.i("$TAG Found existing friend list [${list.displayName}]")
+            Log.i("$TAG Found existing friend list [${withoutQuery(list.displayName)}]")
             list.addListener(friendListListener)
         }
 
@@ -691,16 +700,52 @@ class ContactsManager
     }
 
     @WorkerThread
-    fun onFavouriteChanged(friend: Friend) {
-        val list = friend.friendList ?: return
-        if (list.type != FriendList.Type.VCard4) return
+    fun directoryFriendFor(friend: Friend): Friend? {
+        if (friend.friendList?.type == FriendList.Type.VCard4) return friend
+        // contact pages may hold a search result copy that has no friend list: find the directory entry by address
+        for (list in coreContext.core.friendsLists) {
+            if (list.type != FriendList.Type.VCard4) continue
+            for (address in friend.addresses) {
+                list.findFriendByAddress(address)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    // The SDK ignores edits on friends of a read-only list (the provisioned directory is one): lift the flag for the
+    // edit only, so the star shows in the favourites filter until the next directory sync replaces the friends
+    @WorkerThread
+    private fun setStarredInDirectory(entry: Friend, starred: Boolean) {
+        if (entry.starred == starred) return
+        val list = entry.friendList
+        val readOnly = list?.isReadOnly == true
+        if (readOnly) list.isReadOnly = false
+        entry.edit()
+        entry.starred = starred
+        entry.done()
+        if (readOnly) list.isReadOnly = true
+    }
+
+    @WorkerThread
+    fun isDirectoryFavourite(friend: Friend): Boolean {
         val favourites = directoryFavourites()
-        for (address in friend.addresses) {
+        return friend.addresses.any { favourites.contains(it.asStringUriOnly()) }
+    }
+
+    // Stars or unstars a directory contact; returns false when the friend is not in the directory
+    @WorkerThread
+    fun setDirectoryFavourite(friend: Friend, starred: Boolean): Boolean {
+        val entry = directoryFriendFor(friend) ?: return false
+        val list = entry.friendList ?: return false
+        setStarredInDirectory(entry, starred)
+        val favourites = directoryFavourites()
+        for (address in entry.addresses) {
             val uri = address.asStringUriOnly()
-            if (friend.starred) favourites.add(uri) else favourites.remove(uri)
+            if (starred) favourites.add(uri) else favourites.remove(uri)
         }
         coreContext.core.config.setString("app", "directory_favourites", favourites.joinToString(","))
         enableDirectoryPresenceSubscriptions(list)
+        return true
     }
 
     @WorkerThread
@@ -710,9 +755,7 @@ class ContactsManager
         if (favourites.isNotEmpty()) {
             for (friend in friendList.friends) {
                 if (!friend.starred && friend.addresses.any { favourites.contains(it.asStringUriOnly()) }) {
-                    friend.edit()
-                    friend.starred = true
-                    friend.done()
+                    setStarredInDirectory(friend, true)
                 }
             }
         }
@@ -741,6 +784,9 @@ class ContactsManager
         }
     }
 
+    // Directory URLs carry a device token: log them without the query string
+    private fun withoutQuery(url: String?): String = url.orEmpty().substringBefore("?")
+
     // Directory status feed (<contacts-vcard-list URL>&view=status): FusionPBX DND and registered extensions
     private var pbxDnd: Set<String> = emptySet()
     private var pbxRegistered: Set<String>? = null
@@ -766,9 +812,12 @@ class ContactsManager
 
     @WorkerThread
     fun refreshPbxStatus() {
+        val directoryUri = coreContext.core.config.getString("misc", "contacts-vcard-list", null) ?: return
         val directory = coreContext.core.friendsLists.firstOrNull {
-            it.type == FriendList.Type.VCard4 && !it.uri.isNullOrEmpty()
+            it.type == FriendList.Type.VCard4 && it.uri == directoryUri
         } ?: return
+        // only our directory endpoint answers view=status
+        if (!directoryUri.contains("/app/an_directory/")) return
         val url = directory.uri + (if (directory.uri!!.contains("?")) "&" else "?") + "view=status"
         if (!url.startsWith("https://")) return
         coroutineScope.launch {

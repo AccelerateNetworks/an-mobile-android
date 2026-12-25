@@ -35,12 +35,14 @@ import org.linphone.core.tools.Log
  *     [--es account sip:101@example.org] [--es url http://10.0.2.2:8790/api.php?d=..&e=..&u=..] \
  *     [--es token <64 hex>] [--ei days 30] [--ez reset_cursors true] [--ez sync true]
  *     [--es proxy sip:10.0.2.2:5099;transport=udp] [--es factory sip:conference-factory@example.org]
- *     [--ei probe <seconds>]
+ *     [--ei probe <seconds>] [--es set section/key=value]
  * account adds a test account with registration off (never registers anywhere); url/token/days
  * are written to [app] history_api_url/history_api_token/history_sync_days; reset_cursors makes the
  * next sync fetch the last days again (to check the import skips what is already stored); sync runs a sync now;
  * probe measures for that many seconds how long work posted to the core thread waits (every 100 ms) and logs
- * the longest wait and how many waited over 250 ms ("[History Debug] Core thread probe").
+ * the longest wait and how many waited over 250 ms ("[History Debug] Core thread probe"); set writes one config
+ * value (e.g. misc/contacts-vcard-list=http://10.0.2.2:8790/app/an_directory/x.php to point the directory at a mock;
+ * the Core reads it on its next start).
  */
 class HistoryDebugReceiver : BroadcastReceiver() {
     companion object {
@@ -114,6 +116,13 @@ class HistoryDebugReceiver : BroadcastReceiver() {
                 }
             }
             val config = core.config
+            intent.getStringExtra("set")?.let { set ->
+                val key = set.substringBefore("=")
+                if (key.contains("/")) {
+                    config.setString(key.substringBefore("/"), key.substringAfter("/"), set.substringAfter("=", ""))
+                    Log.i("$TAG Set [$key]")
+                }
+            }
             if (url != null) config.setString("app", "history_api_url", url)
             if (token != null) config.setString("app", "history_api_token", token)
             if (days > 0) config.setInt("app", "history_sync_days", days)

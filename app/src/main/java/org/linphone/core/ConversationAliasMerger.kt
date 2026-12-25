@@ -93,6 +93,8 @@ object ConversationAliasMerger {
             SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
         ).apply {
             disableWriteAheadLogging()
+            // Wait for a lock instead of failing at once if the SDK or a notification action holds the database
+            rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() }
         }
 
         override fun exec(sql: String) {

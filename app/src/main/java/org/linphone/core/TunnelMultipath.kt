@@ -135,6 +135,8 @@ class TunnelMultipath(context: Context) {
             }
 
             override fun onLost(network: Network) {
+                // A late call on a released request must not drop the cellular path a newer request owns
+                if (cellularCallback !== this) return
                 if (network == cellular) {
                     Log.i("$TAG cellular network $network lost")
                     cellular = null

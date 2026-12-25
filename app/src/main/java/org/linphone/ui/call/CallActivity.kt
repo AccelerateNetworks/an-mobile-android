@@ -340,9 +340,11 @@ class CallActivity : GenericActivity() {
             }
         }
 
-        if (intent.extras?.getBoolean("AnswerIncomingCall", false) == true) {
+        // Answer once: a rotation or a re-created activity gets the same intent (and a saved state) again
+        if (savedInstanceState == null && intent.extras?.getBoolean("AnswerIncomingCall", false) == true) {
             val caller = intent.extras?.getString("Caller")
             Log.i("$TAG Answering incoming call from [$caller]")
+            intent.removeExtra("AnswerIncomingCall")
             callViewModel.answer()
         }
     }

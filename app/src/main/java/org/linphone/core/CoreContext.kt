@@ -283,6 +283,7 @@ class CoreContext
             Log.i("$TAG Global state changed [$state]")
 
             if (state == GlobalState.Startup) {
+                forgetRestoredInstanceId(core)
                 forgetSharedInstanceId(core)
             }
 
@@ -318,7 +319,17 @@ class CoreContext
                         val previous = corePreferences.provisioningRollbackUri.takeIf { it.isNotEmpty() }
                         Log.w("$TAG Remote provisioning from [$provisioningUri] failed, restoring [$previous]")
                         core.provisioningUri = previous
-                        if (core.provisioningUri != previous) {
+                        // liblinphone may store a URI in its own spelling, so only a core still holding
+                        // the failed URI counts as a refused restore (a plain string compare would wipe
+                        // every account over a trailing slash or letter case)
+                        val kept = core.provisioningUri
+                        val restored = sameProvisioningUri(kept, previous)
+                        if (!restored) {
+                            Log.w("$TAG Core holds [$kept] after restoring [$previous]")
+                        }
+                        if (!restored && sameProvisioningUri(kept, provisioningUri) &&
+                            !sameProvisioningUri(provisioningUri, previous)
+                        ) {
                             // liblinphone refuses a URI it can't parse (set_provisioning_uri returns -1)
                             // and leaves the failed one in misc/config-uri, which would be retried on
                             // every launch with no rollback left to recover it (#45). Disable remote
@@ -792,6 +803,57 @@ class CoreContext
     override fun quitSafely(): Boolean {
         destroyCore()
         return super.quitSafely()
+    }
+
+    @AnyThread
+    private fun sameProvisioningUri(a: String?, b: String?): Boolean {
+        fun norm(u: String?): String {
+            val t = u?.trim().orEmpty()
+            if (t.isEmpty()) return ""
+            val parsed = runCatching { android.net.Uri.parse(t).normalizeScheme() }.getOrNull()
+                ?: return t.trimEnd('/')
+            val host = parsed.host?.lowercase()
+            val rebuilt = if (host != null) {
+                parsed.buildUpon().encodedAuthority(
+                parsed.encodedAuthority?.replace(parsed.host ?: "", host)
+            ).build()
+            } else {
+                parsed
+            }
+            return rebuilt.toString().trimEnd('/')
+        }
+        return norm(a) == norm(b)
+    }
+
+    // A backup restored onto another phone (or a device-to-device transfer) brings the old phone's
+    // [misc] uuid along, so both phones would register with the same +sip.instance and replace each other.
+    // The uuid is tied to this device by a hash of ANDROID_ID, which differs per device (and per signing key
+    // and user) but survives app updates; when it no longer matches, this install gets an id of its own.
+    // The first run of this version only records the hash, so existing installs keep their identity.
+    @WorkerThread
+    private fun forgetRestoredInstanceId(core: Core) {
+        val config = core.config
+        val androidId = runCatching {
+            android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                android.provider.Settings.Secure.ANDROID_ID
+            )
+        }.getOrNull()
+        if (androidId.isNullOrEmpty()) return
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("an-instance|" + androidId).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
+        val recorded = config.getString("app", "instance_device", null)
+        if (recorded == digest) return
+        if (!recorded.isNullOrEmpty()) {
+            val own = java.util.UUID.randomUUID().toString()
+            Log.w("$TAG Settings were restored from another device, using a new instance id [$own]")
+            config.setString("app", "instance_uuid", own)
+            config.setString("misc", "uuid", own)
+        }
+        config.setString("app", "instance_device", digest)
+        config.sync()
     }
 
     // Our provisioning template used to give every device this same [misc] uuid, so every phone registered

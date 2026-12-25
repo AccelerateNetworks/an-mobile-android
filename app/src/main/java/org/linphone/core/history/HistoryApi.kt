@@ -128,6 +128,45 @@ class HistoryApi(val url: String, private val token: String) {
         return Page(items, next, json.optBoolean("more"))
     }
 
+    /**
+     * Downloads a picture from its signed media URL (no token; the PBX answers with a redirect to storage) into
+     * [dest], at most [maxBytes]. Writes a temporary file first, so [dest] only ever holds a complete picture.
+     */
+    @WorkerThread
+    fun downloadMedia(mediaUrl: String, maxBytes: Int, dest: java.io.File): Boolean {
+        val tmp = java.io.File(dest.path + ".part")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(mediaUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            conn.instanceFollowRedirects = true
+            conn.useCaches = false
+            if (conn.responseCode != 200) return false
+            if (conn.contentLengthLong > maxBytes) return false
+            var total = 0L
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) return false
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            if (total == 0L || !tmp.renameTo(dest)) return false
+            return true
+        } catch (e: Exception) {
+            return false
+        } finally {
+            conn?.disconnect()
+            tmp.delete()
+        }
+    }
+
     /** Texts by server id (at most 100, this extension's, last 90 days): group texts skipped earlier. */
     @WorkerThread
     fun textsByIds(ids: List<String>): List<JSONObject> {

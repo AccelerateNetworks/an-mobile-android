@@ -201,7 +201,7 @@ class HistorySync(context: Context) {
             retryGroups(api, texts)
             val flagsChanged = refreshPending(api, calls)
             coreContext.postOnCoreThreadWhenAvailableForHeavyTask({ c ->
-                val pictures = ArrayList<ChatMessage>()
+                val pictures = ArrayList<Pair<ChatMessage, String>>()
                 val result = try {
                     // one database transaction for the whole batch instead of one per item
                     val batched = c.beginHistoryImport()
@@ -214,7 +214,7 @@ class HistorySync(context: Context) {
                     Log.e("$TAG Import failed: ${e.javaClass.simpleName}")
                     Result(errorCode = -4)
                 }
-                autoDownload(c, pictures)
+                autoDownload(c, api, pictures)
                 unauthorizedKey = ""
                 running.set(false)
                 Log.i("$TAG Sync done: $result")
@@ -254,26 +254,41 @@ class HistorySync(context: Context) {
     }
 
     /**
-     * Imported pictures follow the auto-download setting like received ones, for small images only (at most
-     * AUTO_IMAGE_MAX and the setting's own limit), newest first, AUTO_IMAGES_PER_SYNC per sync; everything else
-     * stays tap to load. Runs after the import batch, with the fresh URL the sync just got.
+     * Imported pictures (image types only) follow the auto-download setting like received ones, for small images
+     * only (at most AUTO_IMAGE_MAX and the setting's own limit), newest first, AUTO_IMAGES_PER_SYNC per sync;
+     * everything else stays tap to load. The app fetches them itself with the URL the sync just got and hands the
+     * file to the SDK (setImportedFileDownloaded): no SDK transfer, so no transfer service notification and no
+     * message state change.
      */
-    private fun autoDownload(core: Core, pictures: List<ChatMessage>) {
+    private fun autoDownload(core: Core, api: HistoryApi, pictures: List<Pair<ChatMessage, String>>) {
         val limit = core.maxSizeForAutoDownloadIncomingFiles
         if (limit < 0 || pictures.isEmpty()) return
         val max = if (limit == 0) AUTO_IMAGE_MAX else minOf(limit, AUTO_IMAGE_MAX)
-        var started = 0
-        for (message in pictures.sortedByDescending { it.time }) {
-            if (started >= AUTO_IMAGES_PER_SYNC) break
+        val jobs = ArrayList<Triple<ChatMessage, String, File>>()
+        for ((message, url) in pictures.sortedByDescending { it.first.time }) {
+            if (jobs.size >= AUTO_IMAGES_PER_SYNC) break
             val content = message.contents.firstOrNull { it.isFileTransfer } ?: continue
             val name = content.name.orEmpty()
             val size = content.fileSize
-            if (name.isEmpty() || size <= 0 || size > max || content.type != "image") continue
-            if (content.filePath.orEmpty().isNotEmpty()) continue
-            content.filePath = FileUtils.getFileStoragePath(name, true).path
-            if (message.downloadContent(content)) started++
+            if (name.isEmpty() || size <= 0 || size > max) continue
+            val dest = FileUtils.getFileStoragePath(name, true)
+            // two pictures with one name in this batch: the second stays tap to load
+            if (jobs.any { it.third.path == dest.path }) continue
+            jobs.add(Triple(message, url, dest))
         }
-        if (started > 0) Log.i("$TAG Auto-downloading [$started] imported picture(s)")
+        if (jobs.isEmpty()) return
+        Log.i("$TAG Auto-downloading [${jobs.size}] imported picture(s)")
+        Thread({
+            for ((message, url, dest) in jobs) {
+                val ok = api.downloadMedia(url, max, dest)
+                coreContext.postOnCoreThread {
+                    if (!ok || !message.setImportedFileDownloaded(dest.path)) {
+                        dest.delete()
+                        Log.w("$TAG Auto-download of an imported picture failed, it stays tap to load")
+                    }
+                }
+            }
+        }, "History pictures").start()
     }
 
     /**
@@ -347,7 +362,7 @@ class HistorySync(context: Context) {
         texts: List<JSONObject>,
         nextCalls: String,
         nextTexts: String,
-        pictures: MutableList<ChatMessage>
+        pictures: MutableList<Pair<ChatMessage, String>>
     ): Result {
         val local = account.params.identityAddress
         if (core.globalState != GlobalState.On || local == null || local.asStringUriOnly() != identity ||
@@ -488,7 +503,8 @@ class HistorySync(context: Context) {
             }
             if (message != null) {
                 importedTexts++
-                if (isMedia) pictures.add(message)
+                // the SDK content type is the file transfer XML's: the picture's own type comes from the PBX
+                if (isMedia && mediaJson?.optString("content_type").orEmpty().startsWith("image/")) pictures.add(Pair(message, mediaUrl))
             } else {
                 duplicateTexts++
             }

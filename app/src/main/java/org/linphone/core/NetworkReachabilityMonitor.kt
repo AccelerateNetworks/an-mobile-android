@@ -121,7 +121,17 @@ class NetworkReachabilityMonitor(
     fun start() {
         if (registered) return
         Log.i("$TAG Starting, the SDK's automatic network state monitoring is disabled")
-        connectivityManager.registerDefaultNetworkCallback(callback, handler)
+        try {
+            connectivityManager.registerDefaultNetworkCallback(callback, handler)
+        } catch (e: RuntimeException) {
+            // e.g. a SecurityException on some Android 11 builds, or too many callbacks. The SDK's own
+            // monitor is off (auto_net_state_mon=0), so without this the Core would never be told the
+            // network works: assume it does and let the SIP stack find out.
+            Log.e("$TAG Can't watch the default network, telling the Core it's reachable: $e")
+            reportedReachable = true
+            core.isNetworkReachable = true
+            return
+        }
         registered = true
         // The callback reports the current default network right away; until then the Core waits
         // for it like after any network change
@@ -162,6 +172,13 @@ class NetworkReachabilityMonitor(
         reportedReachable = null
         reportedNetwork = null
         apply(force = true)
+    }
+
+    // The last call ended: a state kept only because a call was in progress is applied now
+    @WorkerThread
+    fun onLastCallEnded() {
+        if (!registered) return
+        apply()
     }
 
     // Call after a setting that changes the answer (WiFi only)

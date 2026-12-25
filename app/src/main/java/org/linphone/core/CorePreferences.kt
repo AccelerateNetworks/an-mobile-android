@@ -137,6 +137,21 @@ class CorePreferences
         }
 
     @get:AnyThread @set:WorkerThread
+    var autoLogUploadFailures: Int
+        get() = config.getInt("app", "auto_log_upload_failures", 0)
+        set(value) {
+            config.setInt("app", "auto_log_upload_failures", value)
+        }
+
+    @get:AnyThread @set:WorkerThread
+    var autoLogUploadLastFailure: Long
+        // as a string, like autoLogUploadLastSuccess
+        get() = config.getString("app", "auto_log_upload_last_failure", null)?.toLongOrNull() ?: 0L
+        set(value) {
+            config.setString("app", "auto_log_upload_last_failure", value.toString())
+        }
+
+    @get:AnyThread @set:WorkerThread
     var keepServiceAlive: Boolean
         get() = config.getBool("app", "keep_service_alive", false)
         set(value) {

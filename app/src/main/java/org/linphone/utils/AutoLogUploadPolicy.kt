@@ -40,15 +40,20 @@ object AutoLogUploadPolicy {
     // Daily job: skip if an upload (e.g. after a call) succeeded within this window
     const val DAILY_RECENT_ENOUGH_MS = 20L * 60 * 60 * 1000
 
+    // After a failed automatic upload, wait 15 min, then 30, 60... at most 6 h
+    const val BACKOFF_BASE_MS = 15L * 60 * 1000
+    const val BACKOFF_MAX_MS = 6L * 60 * 60 * 1000
+
     private const val UPSTREAM_DOMAIN = "linphone.org"
 
     fun isEnabled(provisioned: Boolean, userDisabled: Boolean, serverUrl: String?): Boolean {
         return provisioned && !userDisabled && isOwnServer(serverUrl)
     }
 
+    /** Our own server: https only, never the upstream one. */
     fun isOwnServer(serverUrl: String?): Boolean {
         val uri = parse(serverUrl) ?: return false
-        return !isUpstreamHost(uri.host)
+        return uri.scheme.equals("https", ignoreCase = true) && !isUpstreamHost(uri.host)
     }
 
     /** True for the upstream public file server that stock Linphone configs send logs to. */
@@ -64,6 +69,19 @@ object AutoLogUploadPolicy {
 
     fun isDailyUploadDue(lastSuccessMs: Long, nowMs: Long): Boolean {
         return lastSuccessMs <= 0 || nowMs < lastSuccessMs || nowMs - lastSuccessMs >= DAILY_RECENT_ENOUGH_MS
+    }
+
+    /** How long automatic uploads wait after [failures] failures in a row (0 = no wait). */
+    fun backoffMs(failures: Int): Long {
+        if (failures <= 0) return 0L
+        val shift = minOf(failures - 1, 20)
+        return minOf(BACKOFF_BASE_MS shl shift, BACKOFF_MAX_MS)
+    }
+
+    /** True while automatic uploads should wait after earlier failures. */
+    fun isBackingOff(failures: Int, lastFailureMs: Long, nowMs: Long): Boolean {
+        if (failures <= 0 || lastFailureMs <= 0 || nowMs < lastFailureMs) return false
+        return nowMs - lastFailureMs < backoffMs(failures)
     }
 
     private fun isUpstreamHost(host: String?): Boolean {

@@ -304,6 +304,11 @@ class CoreContext
             message: String?
         ) {
             Log.i("$TAG Configuring state changed [$status], message is [$message]")
+            if (status == ConfiguringState.Successful) {
+                // The SDK only reads [misc] uuid at start (right after GlobalState.Startup), so this run keeps
+                // its own id anyway; this keeps a provisioned shared one from being saved
+                forgetSharedInstanceId(core)
+            }
             // Read before a rollback replaces it, the failure toast depends on it
             val provisioningUri = core.provisioningUri
             if (corePreferences.provisioningRollbackPending) {
@@ -395,6 +400,7 @@ class CoreContext
             tunnelMultipath.onCallStateChanged(core)
             if (currentState == Call.State.Released) {
                 autoLogUploader.onCallReleased(core)
+                if (core.callsNb == 0) networkMonitor?.onLastCallEnded()
             }
             when (currentState) {
                 Call.State.IncomingReceived -> {
@@ -792,7 +798,8 @@ class CoreContext
     // with the same +sip.instance (and GRUU): two devices on one extension replaced each other. Replace it
     // with an id made once for this install, kept in [app] so a provisioning that still sends the shared one
     // can't make the device change identity on every launch. The Core reads [misc] uuid right after
-    // GlobalState.Startup, including when remote provisioning restarts it.
+    // GlobalState.Startup (linphone_core_before_start_apply_settings, 5.5.46) and never after provisioning,
+    // including when remote provisioning restarts it.
     @WorkerThread
     private fun forgetSharedInstanceId(core: Core) {
         val sharedUuid = "317971da-65c4-419f-a0ca-69fe26523e2b"
@@ -1046,6 +1053,10 @@ class CoreContext
             Log.e("$TAG Core's thread not initialized yet!")
         }
     }
+
+    /** False until the Core's thread exists; posts before that are dropped. */
+    @AnyThread
+    fun isCoreThreadReady(): Boolean = ::coreThread.isInitialized
 
     @AnyThread
     fun postOnCoreThreadDelayed(

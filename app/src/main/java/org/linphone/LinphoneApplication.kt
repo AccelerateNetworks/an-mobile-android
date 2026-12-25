@@ -89,7 +89,11 @@ class LinphoneApplication : Application(), SingletonImageLoader.Factory {
         val appName = context.getString(R.string.app_name)
         Factory.instance().setLoggerDomain(appName)
         // Debug level while logs are sent to us automatically (the files are capped, see AutoLogUploader)
-        val autoLogUpload = config.getBool("app", "auto_log_upload", false) && !corePreferences.autoLogUploadUserDisabled
+        val autoLogUpload = org.linphone.utils.AutoLogUploadPolicy.isEnabled(
+            config.getBool("app", "auto_log_upload", false),
+            corePreferences.autoLogUploadUserDisabled,
+            config.getString("misc", "log_collection_upload_server_url", null)
+        )
         Factory.instance().loggingService.setLogLevel(if (autoLogUpload) LogLevel.Debug else LogLevel.Message)
         Factory.instance().enableLogcatLogs(corePreferences.printLogsInLogcat)
 

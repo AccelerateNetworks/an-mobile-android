@@ -228,7 +228,8 @@ class HelpViewModel
         coreContext.postOnCoreThread { core ->
             Log.i("$TAG Uploading debug logs for sharing")
             logsUploadInProgress.postValue(true)
-            core.uploadLogCollection()
+            // If an automatic upload is running, its result (the same logs) comes to this screen too
+            coreContext.autoLogUploader.startManualUpload(core)
         }
     }
 

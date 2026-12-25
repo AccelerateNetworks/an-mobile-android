@@ -1,5 +1,6 @@
 package org.linphone.utils
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,5 +55,37 @@ class AutoLogUploadPolicyTest {
         assertFalse(AutoLogUploadPolicy.isDailyUploadDue(now - 60_000, now))
         // clock moved back: don't wait a day
         assertTrue(AutoLogUploadPolicy.isDailyUploadDue(now + 60_000, now))
+    }
+
+    @Test
+    fun ownServerMustUseHttps() {
+        assertTrue(AutoLogUploadPolicy.isOwnServer("https://applogs.callpipe.com/v1/upload?t=x"))
+        assertFalse(AutoLogUploadPolicy.isOwnServer("http://applogs.callpipe.com/v1/upload?t=x"))
+        assertFalse(AutoLogUploadPolicy.isOwnServer("https://files.linphone.org/x"))
+        assertFalse(AutoLogUploadPolicy.isEnabled(true, false, "http://applogs.callpipe.com/v1/upload"))
+    }
+
+    @Test
+    fun backoffDoublesFromFifteenMinutesUpToSixHours() {
+        val min = 60_000L
+        assertEquals(0L, AutoLogUploadPolicy.backoffMs(0))
+        assertEquals(15 * min, AutoLogUploadPolicy.backoffMs(1))
+        assertEquals(30 * min, AutoLogUploadPolicy.backoffMs(2))
+        assertEquals(240 * min, AutoLogUploadPolicy.backoffMs(5))
+        assertEquals(360 * min, AutoLogUploadPolicy.backoffMs(6))
+        assertEquals(360 * min, AutoLogUploadPolicy.backoffMs(1000))
+    }
+
+    @Test
+    fun backingOffOnlyWithinTheWindow() {
+        val now = 1_800_000_000_000L
+        val min = 60_000L
+        assertFalse(AutoLogUploadPolicy.isBackingOff(0, now - min, now))
+        assertTrue(AutoLogUploadPolicy.isBackingOff(1, now - 14 * min, now))
+        assertFalse(AutoLogUploadPolicy.isBackingOff(1, now - 15 * min, now))
+        assertTrue(AutoLogUploadPolicy.isBackingOff(3, now - 59 * min, now))
+        assertFalse(AutoLogUploadPolicy.isBackingOff(3, 0, now))
+        // clock moved back: don't wait
+        assertFalse(AutoLogUploadPolicy.isBackingOff(3, now + min, now))
     }
 }

@@ -38,6 +38,11 @@ class AutoLogUploadWorker(context: Context, params: WorkerParameters) : Worker(c
 
     override fun doWork(): Result {
         val daily = inputData.getBoolean(AutoLogUploader.KEY_DAILY, false)
+        // Posts to a Core thread that isn't there yet are dropped: try again later instead of waiting
+        if (!coreContext.isCoreThreadReady()) {
+            Log.w("$TAG The Core's thread isn't up yet, retrying later")
+            return Result.retry()
+        }
         val latch = CountDownLatch(1)
         var success = false
         val done: (Boolean) -> Unit = {

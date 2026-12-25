@@ -58,16 +58,27 @@ class AutoLogUploader(
     }
 
     private var core: Core? = null
+
+    // An automatic upload is running
     private var inFlight = false
+
+    // An automatic upload timed out but the SDK may still answer for it: that answer is ours too
+    private var lateAnswerPossible = false
+
+    // Help's "Send logs" is running: no automatic upload starts meanwhile, and its answer is Help's
+    private var manualInFlight = false
+
     private val waiters = arrayListOf<(Boolean) -> Unit>()
 
     private val afterCall = Runnable { core?.let { uploadIfAllowed(it, "call ended", null) } }
     private val timedOut = Runnable {
         if (inFlight) {
             Log.w("$TAG No answer from the upload within ${UPLOAD_TIMEOUT_MS / 1000} s")
+            lateAnswerPossible = true
             finish(false)
         }
     }
+    private val manualTimedOut = Runnable { manualInFlight = false }
 
     private val listener = object : CoreListenerStub() {
         @WorkerThread
@@ -76,19 +87,29 @@ class AutoLogUploader(
             state: Core.LogCollectionUploadState,
             info: String
         ) {
-            if (!inFlight) return // a manual upload from Help
-            when (state) {
-                Core.LogCollectionUploadState.Delivered -> {
-                    Log.i("$TAG Logs delivered, starting new ones")
-                    corePreferences.autoLogUploadLastSuccess = System.currentTimeMillis()
-                    core.resetLogCollection()
-                    finish(true)
+            if (state != Core.LogCollectionUploadState.Delivered &&
+                state != Core.LogCollectionUploadState.NotDelivered
+            ) {
+                return
+            }
+            if (!inFlight && !lateAnswerPossible) {
+                // Help's own upload: Help handles it
+                if (manualInFlight) {
+                    manualInFlight = false
+                    handler.removeCallbacks(manualTimedOut)
                 }
-                Core.LogCollectionUploadState.NotDelivered -> {
-                    Log.w("$TAG Logs not delivered: $info")
-                    finish(false)
-                }
-                else -> {}
+                return
+            }
+            val late = !inFlight
+            lateAnswerPossible = false
+            if (state == Core.LogCollectionUploadState.Delivered) {
+                Log.i("$TAG Logs delivered${if (late) " (after the timeout)" else ""}, starting new ones")
+                recordSuccess()
+                core.resetLogCollection()
+                if (!late) finish(true)
+            } else {
+                Log.w("$TAG Logs not delivered: $info")
+                if (!late) finish(false)
             }
         }
     }
@@ -106,7 +127,11 @@ class AutoLogUploader(
     fun stop(core: Core) {
         handler.removeCallbacks(afterCall)
         core.removeListener(listener)
-        if (inFlight) finish(false)
+        // The Core stopping isn't the server's fault: no backoff for it
+        if (inFlight) finish(false, countFailure = false)
+        lateAnswerPossible = false
+        manualInFlight = false
+        handler.removeCallbacks(manualTimedOut)
         this.core = null
     }
 
@@ -157,6 +182,21 @@ class AutoLogUploader(
             done?.invoke(true)
             return
         }
+        if (manualInFlight) {
+            Log.i("$TAG Logs are being sent from Help, not uploading ($reason)")
+            done?.invoke(true)
+            return
+        }
+        if (!inFlight && AutoLogUploadPolicy.isBackingOff(
+                corePreferences.autoLogUploadFailures,
+                corePreferences.autoLogUploadLastFailure,
+                System.currentTimeMillis()
+            )
+        ) {
+            Log.i("$TAG ${corePreferences.autoLogUploadFailures} failed upload(s) in a row, waiting before the next ($reason)")
+            done?.invoke(true)
+            return
+        }
         val bytes = logBytes(core)
         val unmetered = isUnmetered()
         if (!AutoLogUploadPolicy.mayUploadNow(unmetered, bytes)) {
@@ -172,12 +212,43 @@ class AutoLogUploader(
         if (inFlight) return
         Log.i("$TAG Uploading $bytes bytes of logs ($reason, unmetered=$unmetered)")
         inFlight = true
+        lateAnswerPossible = false
         handler.postDelayed(timedOut, UPLOAD_TIMEOUT_MS)
         core.uploadLogCollection()
     }
 
+    /**
+     * Help's "Send logs". Returns false when an automatic upload is already running: its answer then
+     * goes to Help too (the same logs), so Help just waits for it.
+     */
     @WorkerThread
-    private fun finish(success: Boolean) {
+    fun startManualUpload(core: Core): Boolean {
+        if (inFlight) {
+            Log.i("$TAG An automatic upload is running, Help gets its result")
+            return false
+        }
+        manualInFlight = true
+        lateAnswerPossible = false // the next answer is this upload's
+        handler.removeCallbacks(manualTimedOut)
+        handler.postDelayed(manualTimedOut, UPLOAD_TIMEOUT_MS)
+        core.uploadLogCollection()
+        return true
+    }
+
+    private fun recordSuccess() {
+        corePreferences.autoLogUploadLastSuccess = System.currentTimeMillis()
+        corePreferences.autoLogUploadFailures = 0
+        corePreferences.autoLogUploadLastFailure = 0L
+    }
+
+    private fun recordFailure() {
+        corePreferences.autoLogUploadFailures = minOf(corePreferences.autoLogUploadFailures + 1, 30)
+        corePreferences.autoLogUploadLastFailure = System.currentTimeMillis()
+    }
+
+    @WorkerThread
+    private fun finish(success: Boolean, countFailure: Boolean = true) {
+        if (inFlight && !success && countFailure) recordFailure()
         inFlight = false
         handler.removeCallbacks(timedOut)
         val toCall = waiters.toList()

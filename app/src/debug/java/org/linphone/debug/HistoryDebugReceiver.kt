@@ -69,6 +69,15 @@ class HistoryDebugReceiver : BroadcastReceiver() {
                     Log.i("$TAG Test account [$account] added, registration off")
                 }
             }
+            if (factory != null) {
+                // also for an account added earlier
+                core.defaultAccount?.let { acc ->
+                    val params = acc.params.clone()
+                    params.conferenceFactoryAddress = Factory.instance().createAddress(factory)
+                    acc.params = params
+                    Log.i("$TAG Conference factory set on [${params.identityAddress?.asStringUriOnly()}]")
+                }
+            }
             val config = core.config
             if (url != null) config.setString("app", "history_api_url", url)
             if (token != null) config.setString("app", "history_api_token", token)

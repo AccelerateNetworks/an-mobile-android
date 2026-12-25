@@ -31,6 +31,7 @@ import org.linphone.core.tools.Log
  *   adb shell am broadcast -n <package>/org.linphone.debug.HistoryDebugReceiver \
  *     [--es account sip:101@example.org] [--es url http://10.0.2.2:8790/api.php?d=..&e=..&u=..] \
  *     [--es token <64 hex>] [--ei days 30] [--ez reset_cursors true] [--ez sync true]
+ *     [--es proxy sip:10.0.2.2:5099;transport=udp] [--es factory sip:conference-factory@example.org]
  * account adds a test account with registration off (never registers anywhere); url/token/days
  * are written to [app] history_api_url/history_api_token/history_sync_days; reset_cursors makes the
  * next sync fetch the last days again (to check the import skips what is already stored); sync runs a sync now.
@@ -47,13 +48,17 @@ class HistoryDebugReceiver : BroadcastReceiver() {
         val days = intent.getIntExtra("days", 0)
         val sync = intent.getBooleanExtra("sync", false)
         val resetCursors = intent.getBooleanExtra("reset_cursors", false)
+        val proxy = intent.getStringExtra("proxy")
+        val factory = intent.getStringExtra("factory")
         coreContext.postOnCoreThread { core ->
             if (!account.isNullOrEmpty() && core.accountList.none { it.params.identityAddress?.asStringUriOnly() == account }) {
                 val identity = Factory.instance().createAddress(account)
                 if (identity != null) {
                     val params = core.createAccountParams()
                     params.identityAddress = identity
-                    params.serverAddress = Factory.instance().createAddress("sip:${identity.domain};transport=tls")
+                    params.serverAddress = Factory.instance().createAddress(proxy ?: "sip:${identity.domain};transport=tls")
+                    if (proxy != null) params.isOutboundProxyEnabled = true
+                    if (factory != null) params.conferenceFactoryAddress = Factory.instance().createAddress(factory)
                     params.isRegisterEnabled = false
                     params.internationalPrefix = "1"
                     params.internationalPrefixIsoCountryCode = "US"

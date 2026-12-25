@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <data>
         <import type="android.view.View" />
@@ -15,39 +16,60 @@
             type="org.linphone.ui.main.history.model.NumpadModel" />
     </data>
 
+    <!-- Keys grow with the system font size (capped so the keypad still fits small screens);
+         letters sit on a reserved line under every digit so all keys in a row share a baseline -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:onClick="@{() -> model.onDigitClicked(digit)}"
         android:onLongClick="@{() -> model.onVoicemailLongClicked()}"
         android:tag="@{digit}"
         onTouchListener="@{model.touchListener}"
         android:layout_width="@dimen/call_dtmf_button_size"
-        android:layout_height="@dimen/call_dtmf_button_size"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/call_dtmf_button_size"
+        android:paddingTop="@dimen/call_dtmf_button_vertical_padding"
+        android:paddingBottom="@dimen/call_dtmf_button_vertical_padding"
         android:background="@drawable/in_call_numpad_button_background">
 
         <androidx.appcompat.widget.AppCompatTextView
-            style="@style/default_text_style"
+            style="@style/numpad_digit_style"
             android:id="@+id/digit_label"
             android:text="@{digit, default=`1`}"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="25sp"
-            android:includeFontPadding="false"
-            android:textColor="@color/bc_white"
+            textSizeSp="@{30f}"
+            maxFontScale="@{1.3f}"
             app:layout_constraintVertical_chainStyle="packed"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toTopOf="@id/letters_drawable"
+            app:layout_constraintBottom_toTopOf="@id/letters_label"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"/>
 
-        <ImageView
-            android:id="@+id/letters_drawable"
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/numpad_letters_style"
+            android:id="@+id/letters_label"
+            android:text="ABC"
+            android:visibility="@{model.showLetters || model.voicemailAvailable ? View.INVISIBLE : View.GONE, default=invisible}"
+            android:importantForAccessibility="no"
+            textSizeSp="@{13f}"
+            maxFontScale="@{1.6f}"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            app:layout_constraintTop_toBottomOf="@id/digit_label"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            tools:ignore="HardcodedText" />
+
+        <ImageView
+            android:id="@+id/letters_drawable"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
             android:src="@drawable/voicemail"
             android:contentDescription="@string/content_description_call_voicemail"
             android:visibility="@{model.voicemailAvailable ? View.VISIBLE : View.GONE, default=gone}"
-            app:layout_constraintTop_toBottomOf="@id/digit_label"
-            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintDimensionRatio="1:1"
+            app:layout_constraintTop_toTopOf="@id/letters_label"
+            app:layout_constraintBottom_toBottomOf="@id/letters_label"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:tint="@color/bc_white" />

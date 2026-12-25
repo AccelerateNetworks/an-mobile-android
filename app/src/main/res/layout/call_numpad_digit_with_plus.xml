@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layout xmlns:tools="http://schemas.android.com/tools"
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <data>
         <import type="android.view.View" />
@@ -13,24 +13,29 @@
             type="org.linphone.ui.main.history.model.NumpadModel" />
     </data>
 
+    <!-- Keys grow with the system font size (capped so the keypad still fits small screens);
+         letters sit on a reserved line under every digit so all keys in a row share a baseline -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:onClick="@{() -> model.onDigitClicked(digit)}"
         android:onLongClick="@{() -> model.onDigitLongClicked(digit)}"
         android:tag="@{digit}"
+        android:contentDescription="@{digit}"
         onTouchListener="@{model.touchListener}"
         android:layout_width="@dimen/call_dtmf_button_size"
-        android:layout_height="@dimen/call_dtmf_button_size"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/call_dtmf_button_size"
+        android:paddingTop="@dimen/call_dtmf_button_vertical_padding"
+        android:paddingBottom="@dimen/call_dtmf_button_vertical_padding"
         android:background="@drawable/in_call_numpad_button_background">
 
         <androidx.appcompat.widget.AppCompatTextView
-            style="@style/default_text_style"
+            style="@style/numpad_digit_style"
             android:id="@+id/digit_label"
             android:text="@{digit, default=`0`}"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="25sp"
-            android:includeFontPadding="false"
-            android:textColor="@color/bc_white"
+            textSizeSp="@{30f}"
+            maxFontScale="@{1.3f}"
             app:layout_constraintVertical_chainStyle="packed"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/letters_label"
@@ -38,14 +43,15 @@
             app:layout_constraintEnd_toEndOf="parent"/>
 
         <androidx.appcompat.widget.AppCompatTextView
-            style="@style/default_text_style"
+            style="@style/numpad_letters_style"
             android:id="@+id/letters_label"
             android:text="+"
+            android:letterSpacing="0"
+            android:importantForAccessibility="no"
+            textSizeSp="@{15f}"
+            maxFontScale="@{1.4f}"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="14sp"
-            android:includeFontPadding="false"
-            android:textColor="@color/bc_white"
             app:layout_constraintTop_toBottomOf="@id/digit_label"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"

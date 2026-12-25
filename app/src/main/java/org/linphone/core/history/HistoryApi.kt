@@ -128,6 +128,18 @@ class HistoryApi(val url: String, private val token: String) {
         return Page(items, next, json.optBoolean("more"))
     }
 
+    /** Texts by server id (at most 100, this extension's, last 90 days): group texts skipped earlier. */
+    @WorkerThread
+    fun textsByIds(ids: List<String>): List<JSONObject> {
+        val json = get("action=texts&ids=" + URLEncoder.encode(ids.joinToString(","), "UTF-8"))
+        val array = json.optJSONArray("items") ?: return emptyList()
+        val items = ArrayList<JSONObject>()
+        for (i in 0 until array.length()) {
+            array.optJSONObject(i)?.let { items.add(it) }
+        }
+        return items
+    }
+
     /** Transcript text of a recorded call, null when there is none (404). */
     @WorkerThread
     fun transcript(id: String): String? {

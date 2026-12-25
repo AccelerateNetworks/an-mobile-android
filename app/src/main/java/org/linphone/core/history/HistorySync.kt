@@ -32,12 +32,14 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.Account
 import org.linphone.core.Address
 import org.linphone.core.Call
+import org.linphone.core.ChatMessage
 import org.linphone.core.ChatRoom
 import org.linphone.core.Conference
 import org.linphone.core.Core
 import org.linphone.core.GlobalState
 import org.linphone.core.RegistrationState
 import org.linphone.core.tools.Log
+import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
 
 /**
@@ -55,6 +57,10 @@ class HistorySync(context: Context) {
         private const val AUTO_INTERVAL_MS = 2 * 60 * 1000L
         private const val CALL_MATCH_WINDOW = 60
         private const val TEXT_MATCH_WINDOW = 300
+
+        // pictures fetched right after the import when auto-download allows it: small images only, newest first
+        private const val AUTO_IMAGE_MAX = 5 * 1024 * 1024
+        private const val AUTO_IMAGES_PER_SYNC = 50
     }
 
     fun interface Listener {
@@ -82,6 +88,7 @@ class HistorySync(context: Context) {
     }
 
     val recordings = HistoryRecordings(File(context.filesDir, "history_recordings.json"))
+    private val groupPending = HistoryGroupPending(File(context.filesDir, "history_group_pending.json"))
 
     private val listeners = CopyOnWriteArrayList<Listener>()
 
@@ -161,6 +168,7 @@ class HistorySync(context: Context) {
             config.setString(SECTION, "history_cursor_url", api.url)
             config.setString(SECTION, "history_cursor_account", identity)
             recordings.clear()
+            groupPending.clear()
         }
         val callsCursor = config.getString(SECTION, "history_calls_cursor", "").orEmpty()
         val textsCursor = config.getString(SECTION, "history_texts_cursor", "").orEmpty()
@@ -190,13 +198,15 @@ class HistorySync(context: Context) {
                 return@Thread
             }
             Log.i("$TAG Fetched [${calls.size}] call(s) and [${texts.size}] text(s)")
+            retryGroups(api, texts)
             val flagsChanged = refreshPending(api, calls)
             coreContext.postOnCoreThreadWhenAvailableForHeavyTask({ c ->
+                val pictures = ArrayList<ChatMessage>()
                 val result = try {
                     // one database transaction for the whole batch instead of one per item
                     val batched = c.beginHistoryImport()
                     try {
-                        importAll(c, account, identity, calls, texts, nextCalls, nextTexts)
+                        importAll(c, account, identity, calls, texts, nextCalls, nextTexts, pictures)
                     } finally {
                         if (batched) c.endHistoryImport()
                     }
@@ -204,6 +214,7 @@ class HistorySync(context: Context) {
                     Log.e("$TAG Import failed: ${e.javaClass.simpleName}")
                     Result(errorCode = -4)
                 }
+                autoDownload(c, pictures)
                 unauthorizedKey = ""
                 running.set(false)
                 Log.i("$TAG Sync done: $result")
@@ -215,6 +226,54 @@ class HistorySync(context: Context) {
                 done(result)
             }, "history import")
         }, "History sync").start()
+    }
+
+    /**
+     * Group texts skipped earlier because their room did not exist: ask the PBX for them again and import the ones
+     * that have a room now (importAll keeps the rest pending). Ids the PBX no longer returns (out of the window,
+     * deleted) are dropped. Failures only log, the next sync tries again.
+     */
+    @WorkerThread
+    private fun retryGroups(api: HistoryApi, texts: ArrayList<JSONObject>) {
+        val inThisSync = texts.map { it.optString("id") }.toHashSet()
+        val ids = groupPending.ids().filter { it !in inThisSync }
+        if (ids.isEmpty()) {
+            groupPending.save()
+            return
+        }
+        try {
+            val items = api.textsByIds(ids)
+            val returned = items.map { it.optString("id") }.toHashSet()
+            for (id in ids) if (id !in returned) groupPending.remove(id)
+            texts.addAll(items)
+            groupPending.save()
+            Log.i("$TAG Asked again for [${ids.size}] skipped group text(s), [${items.count { !it.isNull("group_room") }}] have a room now")
+        } catch (e: Exception) {
+            Log.w("$TAG Group re-read failed: ${e.javaClass.simpleName} ${(e as? HistoryApi.ApiException)?.code ?: 0}")
+        }
+    }
+
+    /**
+     * Imported pictures follow the auto-download setting like received ones, for small images only (at most
+     * AUTO_IMAGE_MAX and the setting's own limit), newest first, AUTO_IMAGES_PER_SYNC per sync; everything else
+     * stays tap to load. Runs after the import batch, with the fresh URL the sync just got.
+     */
+    private fun autoDownload(core: Core, pictures: List<ChatMessage>) {
+        val limit = core.maxSizeForAutoDownloadIncomingFiles
+        if (limit < 0 || pictures.isEmpty()) return
+        val max = if (limit == 0) AUTO_IMAGE_MAX else minOf(limit, AUTO_IMAGE_MAX)
+        var started = 0
+        for (message in pictures.sortedByDescending { it.time }) {
+            if (started >= AUTO_IMAGES_PER_SYNC) break
+            val content = message.contents.firstOrNull { it.isFileTransfer } ?: continue
+            val name = content.name.orEmpty()
+            val size = content.fileSize
+            if (name.isEmpty() || size <= 0 || size > max || content.type != "image") continue
+            if (content.filePath.orEmpty().isNotEmpty()) continue
+            content.filePath = FileUtils.getFileStoragePath(name, true).path
+            if (message.downloadContent(content)) started++
+        }
+        if (started > 0) Log.i("$TAG Auto-downloading [$started] imported picture(s)")
     }
 
     /**
@@ -287,7 +346,8 @@ class HistorySync(context: Context) {
         calls: List<JSONObject>,
         texts: List<JSONObject>,
         nextCalls: String,
-        nextTexts: String
+        nextTexts: String,
+        pictures: MutableList<ChatMessage>
     ): Result {
         val local = account.params.identityAddress
         if (core.globalState != GlobalState.On || local == null || local.asStringUriOnly() != identity ||
@@ -356,7 +416,9 @@ class HistorySync(context: Context) {
         val rooms = HashMap<String, ChatRoom?>()
         val groupRooms = HashMap<String, ChatRoom?>()
         val domain = local.domain.orEmpty()
+        val seen = HashSet<String>()
         for (item in texts.sortedBy { it.optLong("time") }) {
+            if (!seen.add(item.optString("id"))) continue
             val id = item.optString("id")
             val incoming = item.optString("direction") == "in"
             val time = item.optLong("time")
@@ -379,9 +441,12 @@ class HistorySync(context: Context) {
                 // only into the bridged group room live group messages use; none (no conference server) = skip
                 val roomAddress = if (item.isNull("group_room")) "" else item.optString("group_room")
                 if (roomAddress.isEmpty() || account.params.conferenceFactoryAddress == null) {
+                    // kept and asked for again on later syncs, until the room exists or it leaves the window
+                    if (id.isNotEmpty()) groupPending.put(id, time)
                     group++
                     continue
                 }
+                groupPending.remove(id)
                 room = if (groupRooms.containsKey(roomAddress)) {
                     groupRooms[roomAddress]
                 } else {
@@ -421,10 +486,16 @@ class HistorySync(context: Context) {
             } else {
                 room.importMessageFrom(sender, text, incoming, time, id, TEXT_MATCH_WINDOW)
             }
-            if (message != null) importedTexts++ else duplicateTexts++
+            if (message != null) {
+                importedTexts++
+                if (isMedia) pictures.add(message)
+            } else {
+                duplicateTexts++
+            }
         }
 
         recordings.save()
+        groupPending.save()
         // cursors move only once everything up to them is stored
         core.config.setString(SECTION, "history_calls_cursor", nextCalls)
         core.config.setString(SECTION, "history_texts_cursor", nextTexts)

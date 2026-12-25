@@ -285,6 +285,7 @@ class CoreContext
             if (state == GlobalState.Startup) {
                 forgetRestoredInstanceId(core)
                 forgetSharedInstanceId(core)
+                announceInstanceToProvisioning(core)
             }
 
             if (state == GlobalState.On) {
@@ -875,6 +876,25 @@ class CoreContext
         }
         Log.w("$TAG [misc] uuid is the one our provisioning gave every device, using this install's own [$own]")
         config.setString("misc", "uuid", own)
+        config.sync()
+    }
+
+    // A provisioning link belongs to one device row in FusionPBX, but people reuse one link on several phones,
+    // and then every phone shares that row (its log upload, voicemail and file upload tokens). Send this
+    // install's +sip.instance with every provisioning request, so the server can give each install its own row.
+    // Runs at GlobalState.Startup, before the Core reads [misc] uuid and before remote provisioning starts.
+    @WorkerThread
+    private fun announceInstanceToProvisioning(core: Core) {
+        val config = core.config
+        var own = config.getString("misc", "uuid", null)?.removePrefix("urn:uuid:")
+        if (own.isNullOrEmpty()) {
+            own = java.util.UUID.randomUUID().toString()
+            config.setString("misc", "uuid", own)
+            config.setString("app", "instance_uuid", own)
+        }
+        // We set no other provisioning header, so clearing first keeps exactly one copy across launches
+        core.clearProvisioningHeaders()
+        core.addProvisioningHeader("X-AN-Instance", own)
         config.sync()
     }
 

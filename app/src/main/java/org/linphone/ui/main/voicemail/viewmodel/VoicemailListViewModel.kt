@@ -122,10 +122,19 @@ class VoicemailListViewModel : GenericViewModel() {
         viewModelScope.launch {
             try {
                 val mailbox = withContext(Dispatchers.IO) { client.list() }
+                val current = voicemails.value.orEmpty().associateBy { it.id }
                 coreContext.postOnCoreThread { core ->
                     val list = ArrayList<VoicemailModel>()
                     for (m in mailbox.messages) {
-                        list.add(toModel(core, m))
+                        // keep the existing row (and its playback state) when only the read state changed,
+                        // e.g. after the message waiting update caused by our own mark-as-read
+                        val existing = current[m.id]
+                        if (existing != null && existing.message.copy(read = m.read) == m) {
+                            existing.isRead.postValue(m.read)
+                            list.add(existing)
+                        } else {
+                            list.add(toModel(core, m))
+                        }
                     }
                     voicemails.postValue(list)
                     newCount.postValue(mailbox.newCount)
@@ -134,8 +143,17 @@ class VoicemailListViewModel : GenericViewModel() {
                 }
             } catch (e: Exception) {
                 Log.e("$TAG Failed to fetch voicemail list: $e")
-                errorMessage.postValue(errorText(e))
-                fetchInProgress.postValue(false)
+                if ((e as? VoicemailApi.ApiException)?.code == 401) {
+                    // device removed or token no longer valid: don't keep showing the messages
+                    stopPlayback()
+                    voicemails.value = arrayListOf()
+                    errorMessage.value = errorText(e)
+                } else if (voicemails.value.orEmpty().isNotEmpty()) {
+                    showFormattedRedToast(errorText(e), R.drawable.warning_circle)
+                } else {
+                    errorMessage.value = errorText(e)
+                }
+                fetchInProgress.value = false
             }
         }
     }
@@ -160,7 +178,7 @@ class VoicemailListViewModel : GenericViewModel() {
             DateUtils.FORMAT_ABBREV_ALL
         ).toString()
         val duration = String.format(java.util.Locale.getDefault(), "%d:%02d", m.duration / 60, m.duration % 60)
-        val details = listOf(if (name != number) number else "", whenText, duration).filter {
+        val details = listOf(duration, whenText, if (name != number) number else "").filter {
             it.isNotEmpty()
         }.joinToString(" · ")
         val transcription = m.transcription?.trim().orEmpty().ifEmpty {
@@ -239,6 +257,7 @@ class VoicemailListViewModel : GenericViewModel() {
             showRedToast(R.string.voicemail_error_playback, R.drawable.warning_circle)
             return
         }
+        Log.i("$TAG Playing voicemail [${model.id}] (${p.duration} ms)")
         player = p
         playing = model
         model.isPlaying.value = true

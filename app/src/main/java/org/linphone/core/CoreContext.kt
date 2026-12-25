@@ -50,6 +50,7 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.compatibility.Compatibility
 import org.linphone.contacts.ContactsManager
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
 import org.linphone.telecom.TelecomManager
@@ -151,6 +152,9 @@ class CoreContext
     var networkMonitor: NetworkReachabilityMonitor? = null
 
     lateinit var autoLogUploader: AutoLogUploader
+        private set
+
+    lateinit var historySync: HistorySync
         private set
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -616,6 +620,16 @@ class CoreContext
         }
 
         @WorkerThread
+        override fun onAccountRegistrationStateChanged(
+            core: Core,
+            account: Account,
+            state: RegistrationState?,
+            message: String
+        ) {
+            if (state == RegistrationState.Ok) historySync.autoSync(core)
+        }
+
+        @WorkerThread
         override fun onAccountAdded(core: Core, account: Account) {
             // Prevent this trigger when core is stopped/start in remote prov
             if (core.globalState == GlobalState.Off) return
@@ -757,6 +771,7 @@ class CoreContext
         val looper = Looper.myLooper() ?: return
         coreThread = Handler(looper)
         autoLogUploader = AutoLogUploader(context, coreThread)
+        historySync = HistorySync(context)
 
         val ownNetworkMonitor = corePreferences.config.getBool("app", "own_network_monitor", true)
         // Kept in the user config (the Core reads it again after remote provisioning); it must not be in
@@ -1108,6 +1123,8 @@ class CoreContext
             if (corePreferences.keepServiceAlive && !keepAliveServiceStarted) {
                 startKeepAliveService()
             }
+
+            historySync.autoSync(core)
         }
     }
 

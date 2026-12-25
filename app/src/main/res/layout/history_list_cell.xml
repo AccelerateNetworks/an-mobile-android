@@ -103,6 +103,22 @@
             app:layout_constraintBottom_toBottomOf="parent"/>
 
         <ImageView
+            android:onClick="@{(v) -> model.playRecording(v)}"
+            android:id="@+id/recording"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:padding="6dp"
+            android:src="@drawable/waveform"
+            android:background="@drawable/circle_transparent_button_background"
+            android:contentDescription="@string/history_recording_play"
+            android:visibility="@{model.recording != null ? View.VISIBLE : View.GONE, default=gone}"
+            app:tint="?attr/color_main1_500"
+            app:layout_constraintStart_toEndOf="@id/date_time"
+            app:layout_constraintTop_toTopOf="@id/date_time"
+            app:layout_constraintBottom_toBottomOf="@id/date_time" />
+
+        <ImageView
             android:onClick="@{onCallClickListener}"
             android:id="@+id/call"
             android:layout_width="48dp"

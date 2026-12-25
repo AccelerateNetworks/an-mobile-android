@@ -34,6 +34,7 @@ import org.linphone.core.GlobalState
 import org.linphone.core.MagicSearch
 import org.linphone.core.MagicSearchListenerStub
 import org.linphone.core.SearchResult
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.ui.main.history.model.CallLogModel
@@ -110,6 +111,14 @@ class HistoryListViewModel
         }
     }
 
+    private val historyImportListener = HistorySync.Listener { calls, _ ->
+        if (calls > 0) {
+            Log.i("$TAG Call logs were imported from the PBX, updating list")
+            scrollToTopOnNextUpdate = true
+            computeCallLogsList(currentFilter)
+        }
+    }
+
     private val contactsListener = object : ContactsManager.ContactsListener {
         @WorkerThread
         override fun onContactsLoaded() {
@@ -128,6 +137,7 @@ class HistoryListViewModel
         coreContext.postOnCoreThread { core ->
             coreContext.contactsManager.addListener(contactsListener)
             core.addListener(coreListener)
+            coreContext.historySync.addListener(historyImportListener)
             magicSearch.addListener(magicSearchListener)
 
             computeCallLogsList(currentFilter)
@@ -141,6 +151,7 @@ class HistoryListViewModel
         coreContext.postOnCoreThread { core ->
             coreContext.contactsManager.removeListener(contactsListener)
             core.removeListener(coreListener)
+            coreContext.historySync.removeListener(historyImportListener)
             magicSearch.removeListener(magicSearchListener)
         }
     }

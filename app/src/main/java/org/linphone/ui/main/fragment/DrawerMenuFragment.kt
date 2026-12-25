@@ -90,6 +90,10 @@ class DrawerMenuFragment : GenericMainFragment() {
             (requireActivity() as MainActivity).closeDrawerMenu()
         }
 
+        binding.setHistorySyncClickListener {
+            viewModel.syncHistory()
+        }
+
         binding.setHelpClickedListener {
             val navController = (requireActivity() as MainActivity).findNavController()
             navController.navigate(R.id.action_global_helpFragment)

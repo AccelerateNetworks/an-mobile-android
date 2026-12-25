@@ -1,0 +1,391 @@
+/*
+ * Copyright (c) 2026 Accelerate Networks.
+ *
+ * This file is part of linphone-android
+ * (see https://www.linphone.org).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.linphone.core.history
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.AnyThread
+import androidx.annotation.WorkerThread
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
+import org.linphone.LinphoneApplication.Companion.coreContext
+import org.linphone.core.Account
+import org.linphone.core.Address
+import org.linphone.core.Call
+import org.linphone.core.ChatRoom
+import org.linphone.core.Conference
+import org.linphone.core.Core
+import org.linphone.core.GlobalState
+import org.linphone.core.RegistrationState
+import org.linphone.core.tools.Log
+import org.linphone.utils.LinphoneUtils
+
+/**
+ * Backfills past calls and 1-1 texts from the PBX ([HistoryApi]) into the local history, silently:
+ * the SDK's import calls fire no callback, post no notification, keep missed and unread counts and
+ * skip duplicates (same server id, or same direction and number within the match window, which
+ * covers the live copy of the same call or text). First sync asks for [app] history_sync_days
+ * (default 30) days, later ones only for what came after the stored cursors.
+ */
+class HistorySync(context: Context) {
+    companion object {
+        private const val TAG = "[History Sync]"
+        private const val SECTION = "app"
+        private const val MAX_PAGES = 100
+        private const val AUTO_INTERVAL_MS = 2 * 60 * 1000L
+        private const val CALL_MATCH_WINDOW = 60
+        private const val TEXT_MATCH_WINDOW = 300
+    }
+
+    fun interface Listener {
+        @WorkerThread
+        fun onHistoryImported(calls: Int, texts: Int)
+    }
+
+    class Result(
+        val calls: Int = 0,
+        val texts: Int = 0,
+        val duplicateCalls: Int = 0,
+        val duplicateTexts: Int = 0,
+        val skippedGroup: Int = 0,
+        val skippedMedia: Int = 0,
+        val skippedInvalid: Int = 0,
+        val errorCode: Int = 0
+    ) {
+        override fun toString(): String =
+            "imported calls=$calls texts=$texts, duplicates calls=$duplicateCalls texts=$duplicateTexts, " +
+                "skipped group=$skippedGroup media=$skippedMedia invalid=$skippedInvalid, error=$errorCode"
+    }
+
+    val recordings = HistoryRecordings(File(context.filesDir, "history_recordings.json"))
+
+    private val listeners = CopyOnWriteArrayList<Listener>()
+
+    private val running = AtomicBoolean(false)
+
+    private var lastAutoAttempt = 0L
+
+    // url + token that answered 401: automatic syncs stop until provisioning changes them
+    private var unauthorizedKey = ""
+
+    @AnyThread
+    fun addListener(listener: Listener) { listeners.add(listener) }
+
+    @AnyThread
+    fun removeListener(listener: Listener) { listeners.remove(listener) }
+
+    @WorkerThread
+    fun isConfigured(core: Core): Boolean = HistoryApi.fromConfig(core.config) != null
+
+    /** App start/foreground and account registered: sync unless one ran a moment ago. */
+    @WorkerThread
+    fun autoSync(core: Core) {
+        if (core.globalState != GlobalState.On) return
+        val api = HistoryApi.fromConfig(core.config) ?: return
+        if (unauthorizedKey == keyOf(core)) return
+        val account = accountFor(core, api) ?: return
+        if (account.state != RegistrationState.Ok) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoAttempt < AUTO_INTERVAL_MS) return
+        lastAutoAttempt = now
+        start(core, null)
+    }
+
+    /** "Sync history" action: runs even if the account isn't registered (yet). */
+    @AnyThread
+    fun syncNow(onDone: ((Result) -> Unit)?) {
+        coreContext.postOnCoreThread { core ->
+            if (core.globalState != GlobalState.On) {
+                onDone?.let { coreContext.postOnMainThread { it(Result(errorCode = -1)) } }
+                return@postOnCoreThread
+            }
+            start(core, onDone)
+        }
+    }
+
+    private fun keyOf(core: Core): String =
+        core.config.getString(SECTION, "history_api_url", "").orEmpty() + "|" +
+            core.config.getString(SECTION, "history_api_token", "").orEmpty().hashCode()
+
+    @WorkerThread
+    private fun start(core: Core, onDone: ((Result) -> Unit)?) {
+        fun done(result: Result) {
+            onDone?.let { coreContext.postOnMainThread { it(result) } }
+        }
+
+        val api = HistoryApi.fromConfig(core.config)
+        val account = api?.let { accountFor(core, it) }
+        if (api == null || account == null) {
+            Log.w("$TAG Not configured or no account, nothing to sync")
+            done(Result(errorCode = -1))
+            return
+        }
+        if (!running.compareAndSet(false, true)) {
+            Log.i("$TAG A sync is already running")
+            done(Result(errorCode = -2))
+            return
+        }
+
+        val config = core.config
+        val identity = account.params.identityAddress?.asStringUriOnly().orEmpty()
+        if (config.getString(SECTION, "history_cursor_url", "") != api.url ||
+            config.getString(SECTION, "history_cursor_account", "") != identity
+        ) {
+            Log.i("$TAG History URL or account changed, starting over")
+            config.setString(SECTION, "history_calls_cursor", "")
+            config.setString(SECTION, "history_texts_cursor", "")
+            config.setString(SECTION, "history_cursor_url", api.url)
+            config.setString(SECTION, "history_cursor_account", identity)
+            recordings.clear()
+        }
+        val callsCursor = config.getString(SECTION, "history_calls_cursor", "").orEmpty()
+        val textsCursor = config.getString(SECTION, "history_texts_cursor", "").orEmpty()
+        val days = config.getInt(SECTION, "history_sync_days", 30).coerceIn(1, 365)
+        val key = keyOf(core)
+
+        Thread({
+            val calls = ArrayList<JSONObject>()
+            val texts = ArrayList<JSONObject>()
+            val nextCalls: String
+            val nextTexts: String
+            try {
+                nextCalls = fetchAll(api, "calls", callsCursor, days, calls)
+                nextTexts = fetchAll(api, "texts", textsCursor, days, texts)
+            } catch (e: Exception) {
+                val code = (e as? HistoryApi.ApiException)?.code ?: 0
+                // exception class and HTTP code only, a JSON parse error message carries body text
+                Log.e("$TAG Fetch failed: ${e.javaClass.simpleName} $code")
+                coreContext.postOnCoreThread {
+                    if (code == 401) {
+                        Log.w("$TAG Token refused, automatic syncs stop until it is re-provisioned")
+                        unauthorizedKey = key
+                    }
+                    running.set(false)
+                }
+                done(Result(errorCode = if (code != 0) code else -3))
+                return@Thread
+            }
+            Log.i("$TAG Fetched [${calls.size}] call(s) and [${texts.size}] text(s)")
+            coreContext.postOnCoreThreadWhenAvailableForHeavyTask({ c ->
+                val result = try {
+                    // one database transaction for the whole batch instead of one per item
+                    val batched = c.beginHistoryImport()
+                    try {
+                        importAll(c, account, identity, calls, texts, nextCalls, nextTexts)
+                    } finally {
+                        if (batched) c.endHistoryImport()
+                    }
+                } catch (e: Exception) {
+                    Log.e("$TAG Import failed: ${e.javaClass.simpleName}")
+                    Result(errorCode = -4)
+                }
+                unauthorizedKey = ""
+                running.set(false)
+                Log.i("$TAG Sync done: $result")
+                if (result.calls + result.texts > 0) {
+                    for (listener in listeners) listener.onHistoryImported(result.calls, result.texts)
+                }
+                done(result)
+            }, "history import")
+        }, "History sync").start()
+    }
+
+    @WorkerThread
+    private fun fetchAll(api: HistoryApi, kind: String, cursor: String, days: Int, out: ArrayList<JSONObject>): String {
+        var since = cursor
+        for (i in 0 until MAX_PAGES) {
+            val page = api.page(kind, since, days)
+            out.addAll(page.items)
+            if (page.nextCursor.isNotEmpty()) {
+                if (page.nextCursor == since && page.more) break
+                since = page.nextCursor
+            }
+            if (!page.more) break
+        }
+        return since
+    }
+
+    /** The account the history URL was provisioned for (d= domain, e= extension), else the default one. */
+    @WorkerThread
+    private fun accountFor(core: Core, api: HistoryApi): Account? {
+        val uri = Uri.parse(api.url)
+        val domain = uri.getQueryParameter("d").orEmpty()
+        val ext = uri.getQueryParameter("e").orEmpty()
+        if (domain.isNotEmpty() && ext.isNotEmpty()) {
+            val match = core.accountList.find {
+                val id = it.params.identityAddress
+                id != null && id.username == ext && id.domain.equals(domain, ignoreCase = true)
+            }
+            if (match != null) return match
+        }
+        return core.defaultAccount
+    }
+
+    @WorkerThread
+    private fun importAll(
+        core: Core,
+        account: Account,
+        identity: String,
+        calls: List<JSONObject>,
+        texts: List<JSONObject>,
+        nextCalls: String,
+        nextTexts: String
+    ): Result {
+        val local = account.params.identityAddress
+        if (core.globalState != GlobalState.On || local == null || local.asStringUriOnly() != identity ||
+            !core.accountList.contains(account)
+        ) {
+            Log.w("$TAG Core or account changed while fetching, dropping this sync")
+            return Result(errorCode = -5)
+        }
+
+        var importedCalls = 0
+        var duplicateCalls = 0
+        var invalid = 0
+        var liveLogs: List<org.linphone.core.CallLog>? = null
+        for (item in calls) {
+            val id = item.optString("id")
+            val incoming = item.optString("direction") == "in"
+            val remote = callPeer(account, item.optString("remote_number"), item.optString("remote_name"), incoming)
+            if (id.isEmpty() || remote == null) {
+                invalid++
+                continue
+            }
+            val start = item.optLong("start")
+            val answer = if (item.isNull("answer")) 0L else item.optLong("answer")
+            val status = callStatus(item.optString("status"), incoming)
+            val log = core.importCallLog(
+                if (incoming) remote else local,
+                if (incoming) local else remote,
+                if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing,
+                item.optInt("duration"),
+                start,
+                if (status == Call.Status.Success && answer == 0L) start else answer,
+                status,
+                "pbx:$id",
+                id,
+                CALL_MATCH_WINDOW
+            )
+            val hasRecording = item.optBoolean("has_recording")
+            if (log != null) {
+                importedCalls++
+            } else {
+                duplicateCalls++
+                if (hasRecording) {
+                    // matched a live call log: remember which one so it shows the recording too
+                    val logs = liveLogs ?: core.callLogs.filter { !it.callId.orEmpty().startsWith("pbx:") }.also { liveLogs = it }
+                    val digits = remote.username.orEmpty().filter { it.isDigit() }.takeLast(10)
+                    val dir = if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing
+                    logs.find {
+                        it.dir == dir && kotlin.math.abs(it.startDate - start) <= CALL_MATCH_WINDOW &&
+                            it.remoteAddress.username.orEmpty().filter { c -> c.isDigit() }.takeLast(10) == digits
+                    }?.callId?.let { recordings.alias(it, id) }
+                }
+            }
+            recordings.put(id, hasRecording, item.optBoolean("has_transcript"))
+        }
+
+        var importedTexts = 0
+        var duplicateTexts = 0
+        var group = 0
+        var media = 0
+        val rooms = HashMap<String, ChatRoom?>()
+        for (item in texts.sortedBy { it.optLong("time") }) {
+            val id = item.optString("id")
+            if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
+                group++
+                continue
+            }
+            val text = if (item.isNull("text")) "" else item.optString("text")
+            if (text.isBlank()) {
+                media++
+                continue
+            }
+            val number = item.optString("remote_e164").ifEmpty { item.optString("remote_number") }.trim()
+            val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
+            if (id.isEmpty() || base == null) {
+                invalid++
+                continue
+            }
+            val peer = LinphoneUtils.getChatPeerAddress(base, account, quiet = true)
+            val key = peer.asStringUriOnly()
+            val room = if (rooms.containsKey(key)) rooms[key] else oneToOneRoom(core, account, peer).also { rooms[key] = it }
+            if (room == null) {
+                invalid++
+                continue
+            }
+            val message = room.importMessage(text, item.optString("direction") == "in", item.optLong("time"), id, TEXT_MATCH_WINDOW)
+            if (message != null) importedTexts++ else duplicateTexts++
+        }
+
+        recordings.save()
+        // cursors move only once everything up to them is stored
+        core.config.setString(SECTION, "history_calls_cursor", nextCalls)
+        core.config.setString(SECTION, "history_texts_cursor", nextTexts)
+        core.config.sync()
+        return Result(importedCalls, importedTexts, duplicateCalls, duplicateTexts, group, media, invalid)
+    }
+
+    /**
+     * Same address as the live call log of this call: outgoing calls are logged with what the app
+     * dials (E.164 from LinphoneUtils.interpretUrl), incoming ones with the caller number the PBX sends,
+     * which it also writes to its CDR (+1NXXNXXXXXX, 1NXXNXXXXXX or 10 digits depending on the domain),
+     * so it is kept as is. Extensions stay as they are.
+     */
+    @WorkerThread
+    private fun callPeer(account: Account, number: String, name: String, incoming: Boolean): Address? {
+        val raw = number.trim()
+        if (raw.isEmpty()) return null
+        val cleaned = if (Regex("^[+0-9 ().\\-]+$").matches(raw)) raw.filter { it.isDigit() || it == '+' } else raw
+        if (cleaned.isEmpty()) return null
+        if (!incoming) return LinphoneUtils.interpretUrl(cleaned, account)
+        val address = account.params.identityAddress?.clone() ?: return null
+        address.clean()
+        address.username = cleaned
+        address.displayName = name.trim().takeIf { it.isNotEmpty() && it != raw && it != cleaned }
+        return address
+    }
+
+    private fun callStatus(status: String, incoming: Boolean): Call.Status = when (status) {
+        "answered" -> Call.Status.Success
+        "answered_elsewhere" -> Call.Status.AcceptedElsewhere
+        "declined" -> if (incoming) Call.Status.Declined else Call.Status.Aborted
+        "busy", "failed", "cancelled" -> if (incoming) Call.Status.Missed else Call.Status.Aborted
+        else -> if (incoming) Call.Status.Missed else Call.Status.Aborted // missed, no-answer, voicemail
+    }
+
+    /**
+     * The basic 1-1 conversation texts with [peer] are filed in, as the messaging service delivers
+     * them; created with the app's 1-1 parameters when missing.
+     */
+    @WorkerThread
+    private fun oneToOneRoom(core: Core, account: Account, peer: Address): ChatRoom? {
+        val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(peer) ?: return null
+        params.account = account
+        params.chatParams?.backend = ChatRoom.Backend.Basic
+        params.securityLevel = Conference.SecurityLevel.None
+        val participants = arrayOf(peer)
+        val local = account.params.identityAddress
+        return LinphoneUtils.searchOneToOneChatRoom(core, params, local, participants)
+            ?: core.createChatRoom(params, participants)
+    }
+}

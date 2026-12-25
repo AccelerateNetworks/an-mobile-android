@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: plain http to the emulator host (history sync mock server) and a receiver
+     to provision a test account and the history API from adb. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:networkSecurityConfig="@xml/debug_network_security_config">
+        <receiver
+            android:name="org.linphone.debug.HistoryDebugReceiver"
+            android:exported="true" />
+    </application>
+
+</manifest>

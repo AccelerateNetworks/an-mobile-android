@@ -36,6 +36,7 @@ import org.linphone.core.Friend
 import org.linphone.core.MagicSearch
 import org.linphone.core.MagicSearchListenerStub
 import org.linphone.core.SearchResult
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.chat.model.ConversationModel
 import org.linphone.ui.main.chat.model.ConversationModelWrapper
@@ -152,6 +153,13 @@ class ConversationsListViewModel
         }
     }
 
+    private val historyImportListener = HistorySync.Listener { _, texts ->
+        if (texts > 0) {
+            Log.i("$TAG Texts were imported from the PBX, updating list")
+            computeChatRoomsList(currentFilter)
+        }
+    }
+
     private val contactsListener = object : ContactsManager.ContactsListener {
         @WorkerThread
         override fun onContactsLoaded() {
@@ -174,6 +182,7 @@ class ConversationsListViewModel
         coreContext.postOnCoreThread { core ->
             coreContext.contactsManager.addListener(contactsListener)
             core.addListener(coreListener)
+            coreContext.historySync.addListener(historyImportListener)
             magicSearch.addListener(magicSearchListener)
 
             computeChatRoomsList(currentFilter)
@@ -188,6 +197,7 @@ class ConversationsListViewModel
             conversations.value.orEmpty().forEach(ConversationModelWrapper::destroy)
             coreContext.contactsManager.removeListener(contactsListener)
             core.removeListener(coreListener)
+            coreContext.historySync.removeListener(historyImportListener)
             magicSearch.removeListener(magicSearchListener)
         }
     }

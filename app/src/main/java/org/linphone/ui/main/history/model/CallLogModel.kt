@@ -19,6 +19,7 @@
  */
 package org.linphone.ui.main.history.model
 
+import android.view.View
 import androidx.annotation.IntegerRes
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
@@ -41,6 +42,9 @@ class CallLogModel
     val id = callLog.callId ?: callLog.refKey
 
     val timestamp = callLog.startDate
+
+    /** Recording kept on the PBX for this call, from the history sync. */
+    val recording = coreContext.historySync.recordings.find(callLog)
 
     val address = callLog.remoteAddress
 
@@ -125,5 +129,11 @@ class CallLogModel
         coreContext.postOnCoreThread { core ->
             core.removeCallLog(callLog)
         }
+    }
+
+    @UiThread
+    fun playRecording(view: View) {
+        val rec = recording ?: return
+        CallRecordingDialogModel.show(view, rec, avatarModel.name.value ?: displayedAddress)
     }
 }

@@ -24,6 +24,7 @@ import androidx.annotation.WorkerThread
 import androidx.lifecycle.MutableLiveData
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
+import org.linphone.R
 import org.linphone.core.Account
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
@@ -33,6 +34,7 @@ import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.model.AccountModel
 import org.linphone.ui.main.model.ShortcutModel
 import org.linphone.ui.main.voicemail.VoicemailApi
+import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 
 class DrawerMenuViewModel
@@ -49,6 +51,10 @@ class DrawerMenuViewModel
     val hideRecordings = MutableLiveData<Boolean>()
 
     val hideVoicemail = MutableLiveData<Boolean>()
+
+    val hideHistorySync = MutableLiveData<Boolean>()
+
+    val historySyncInProgress = MutableLiveData<Boolean>()
 
     val hideSettings = MutableLiveData<Boolean>()
 
@@ -119,6 +125,7 @@ class DrawerMenuViewModel
                 computeAccountsList()
                 computeShortcuts()
                 hideVoicemail.postValue(!VoicemailApi.isConfigured(core.config))
+                hideHistorySync.postValue(!coreContext.historySync.isConfigured(core))
             }
         }
     }
@@ -129,6 +136,7 @@ class DrawerMenuViewModel
 
             hideRecordings.postValue(corePreferences.disableCallRecordings)
             hideVoicemail.postValue(!VoicemailApi.isConfigured(core.config))
+            hideHistorySync.postValue(!coreContext.historySync.isConfigured(core))
             hideSettings.postValue(corePreferences.hideSettings)
 
             checkIfKeepAliveServiceIsEnabled()
@@ -146,6 +154,23 @@ class DrawerMenuViewModel
         }
 
         super.onCleared()
+    }
+
+    @UiThread
+    fun syncHistory() {
+        if (historySyncInProgress.value == true) return
+        historySyncInProgress.value = true
+        coreContext.historySync.syncNow { result ->
+            historySyncInProgress.value = false
+            when {
+                result.errorCode == 401 -> showRedToast(R.string.history_sync_unauthorized, R.drawable.warning_circle)
+                result.errorCode != 0 -> showRedToast(R.string.history_sync_failed, R.drawable.warning_circle)
+                else -> showFormattedGreenToast(
+                    AppUtils.getFormattedString(R.string.history_sync_done, result.calls, result.texts),
+                    R.drawable.check
+                )
+            }
+        }
     }
 
     @UiThread

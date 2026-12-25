@@ -19,9 +19,12 @@
  */
 package org.linphone.ui.main.history.model
 
+import android.view.View
 import androidx.annotation.IntegerRes
+import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.MutableLiveData
+import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.R
 import org.linphone.core.Call
 import org.linphone.core.Call.Dir
@@ -34,6 +37,9 @@ class CallLogHistoryModel
     @WorkerThread
     constructor(val callLog: CallLog) {
     val id = callLog.callId ?: callLog.refKey
+
+    /** Recording kept on the PBX for this call, from the history sync. */
+    val recording = coreContext.historySync.recordings.find(callLog)
 
     val isOutgoing = MutableLiveData<Boolean>()
 
@@ -66,5 +72,11 @@ class CallLogHistoryModel
 
         isSuccessful.postValue(callLog.status == Call.Status.Success)
         iconResId.postValue(LinphoneUtils.getCallIconResId(callLog.status, callLog.dir))
+    }
+
+    @UiThread
+    fun playRecording(view: View) {
+        val rec = recording ?: return
+        CallRecordingDialogModel.show(view, rec, AppUtils.getString(R.string.history_recording_title))
     }
 }

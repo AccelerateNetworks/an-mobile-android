@@ -31,6 +31,7 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.GlobalState
+import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.model.AccountModel
@@ -189,6 +190,12 @@ open class AbstractMainViewModel
         }
     }
 
+    // imports keep the counts, recomputed anyway as the lists they come with changed
+    private val historyImportListener = HistorySync.Listener { _, _ ->
+        computeUnreadMessagesCount()
+        updateMissedCallsCount()
+    }
+
     init {
         // Pre-compute this value to prevent the menu being briefly visible
         hideMeetings.value = !coreContext.defaultAccountHasVideoConferenceFactoryUri
@@ -196,6 +203,7 @@ open class AbstractMainViewModel
         coreContext.postOnCoreThread { core ->
             moreThanOneAccount.postValue(core.accountList.size > 1)
             core.addListener(coreListener)
+            coreContext.historySync.addListener(historyImportListener)
             configure()
         }
 
@@ -209,6 +217,7 @@ open class AbstractMainViewModel
 
         coreContext.postOnCoreThread { core ->
             core.removeListener(coreListener)
+            coreContext.historySync.removeListener(historyImportListener)
             account.value?.destroy()
         }
     }

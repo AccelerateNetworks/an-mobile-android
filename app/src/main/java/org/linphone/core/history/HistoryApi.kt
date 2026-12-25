@@ -1,0 +1,116 @@
+/*
+ * Copyright (c) 2026 Accelerate Networks.
+ *
+ * This file is part of linphone-android
+ * (see https://www.linphone.org).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.linphone.core.history
+
+import androidx.annotation.WorkerThread
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONObject
+import org.linphone.BuildConfig
+import org.linphone.core.Config
+
+/**
+ * Past calls and 1-1 texts of the provisioned extension, served by the PBX (app/an_history/api.php).
+ *
+ * Provisioning sets [app] history_api_url (already carries domain, extension and device) and
+ * [app] history_api_token (per-device, 64 hex). The token only travels in the Authorization header,
+ * never in a URL or a log. Either empty means the feature is off.
+ */
+class HistoryApi(val url: String, private val token: String) {
+    companion object {
+        private const val TIMEOUT_MS = 15000
+        const val PAGE_LIMIT = 200
+
+        @WorkerThread
+        fun fromConfig(config: Config): HistoryApi? {
+            val url = config.getString("app", "history_api_url", "").orEmpty().trim()
+            val token = config.getString("app", "history_api_token", "").orEmpty().trim()
+            // plain http only for the local mock server in debug builds
+            val schemeOk = url.startsWith("https://") || (BuildConfig.DEBUG && url.startsWith("http://"))
+            if (!schemeOk || !Regex("^[0-9a-fA-F]{64}$").matches(token)) return null
+            return HistoryApi(url, token)
+        }
+    }
+
+    class ApiException(val code: Int) : IOException("HTTP $code")
+
+    class Page(val items: List<JSONObject>, val nextCursor: String, val more: Boolean)
+
+    val authHeaders: Map<String, String>
+        get() = mapOf("Authorization" to "Bearer $token")
+
+    fun recordingUrl(id: String): String = query("action=recording&id=" + URLEncoder.encode(id, "UTF-8"))
+
+    private fun query(q: String): String = url + (if (url.contains("?")) "&" else "?") + q
+
+    private fun get(q: String): JSONObject {
+        val conn = URL(query(q)).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.errorStream?.close()
+                throw ApiException(code)
+            }
+            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** One page of [kind] ("calls" or "texts"): since [cursor] when set, else the last [days] days. */
+    @WorkerThread
+    fun page(kind: String, cursor: String, days: Int): Page {
+        val q = StringBuilder("action=").append(kind).append("&limit=").append(PAGE_LIMIT)
+        if (cursor.isNotEmpty()) {
+            q.append("&since=").append(URLEncoder.encode(cursor, "UTF-8"))
+        } else {
+            q.append("&days=").append(days)
+        }
+        val json = get(q.toString())
+        val array = json.optJSONArray("items")
+        val items = ArrayList<JSONObject>()
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                array.optJSONObject(i)?.let { items.add(it) }
+            }
+        }
+        val next = if (json.isNull("next_cursor")) "" else json.optString("next_cursor")
+        return Page(items, next, json.optBoolean("more"))
+    }
+
+    /** Transcript text of a recorded call, null when there is none (404). */
+    @WorkerThread
+    fun transcript(id: String): String? {
+        return try {
+            val json = get("action=transcript&id=" + URLEncoder.encode(id, "UTF-8"))
+            if (json.isNull("text")) null else json.optString("text")
+        } catch (e: ApiException) {
+            if (e.code == 404) null else throw e
+        }
+    }
+}

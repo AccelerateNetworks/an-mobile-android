@@ -939,6 +939,15 @@
     <string name="voicemail_error_rate_limited">Too many requests, try again in a minute</string>
     <string name="voicemail_error_network">Could not reach the voicemail server</string>
     <string name="voicemail_error_no_audio">This voicemail has no audio</string>
+    <string name="history_sync_action">Sync history</string>
+    <string name="history_sync_done">History synced: %1$d calls and %2$d texts added</string>
+    <string name="history_sync_failed">Could not sync the history from the server</string>
+    <string name="history_sync_unauthorized">History access was refused. Sign in again or ask your administrator.</string>
+    <string name="history_recording_play">Play call recording</string>
+    <string name="history_recording_title">Call recording</string>
+    <string name="history_recording_transcript_loading">Loading transcript…</string>
+    <string name="history_recording_error">Could not play the recording</string>
+    <string name="history_recording_close">Close</string>
     <string name="voicemail_error_playback">Could not play this voicemail</string>
     <string name="recordings_list_empty">No recording for the moment…</string>
 

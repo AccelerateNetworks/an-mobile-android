@@ -58,6 +58,9 @@ class HistorySync(context: Context) {
         private const val CALL_MATCH_WINDOW = 60
         private const val TEXT_MATCH_WINDOW = 300
 
+        // longest the import holds the core thread at a time; the rest waits behind other core thread work
+        private const val STEP_BUDGET_MS = 50L
+
         // pictures fetched right after the import when auto-download allows it: small images only, newest first
         private const val AUTO_IMAGE_MAX = 5 * 1024 * 1024
         private const val AUTO_IMAGES_PER_SYNC = 50
@@ -200,37 +203,16 @@ class HistorySync(context: Context) {
             Log.i("$TAG Fetched [${calls.size}] call(s) and [${texts.size}] text(s)")
             retryGroups(api, texts)
             val flagsChanged = refreshPending(api, calls)
+            val import = Import(account, identity, calls, texts.sortedBy { it.optLong("time") }, nextCalls, nextTexts)
             coreContext.postOnCoreThreadWhenAvailableForHeavyTask({ c ->
-                val pictures = ArrayList<Pair<ChatMessage, String>>()
-                val result = try {
-                    // one database transaction for the whole batch instead of one per item
-                    val batched = c.beginHistoryImport()
-                    try {
-                        importAll(c, account, identity, calls, texts, nextCalls, nextTexts, pictures)
-                    } finally {
-                        if (batched) c.endHistoryImport()
-                    }
-                } catch (e: Exception) {
-                    Log.e("$TAG Import failed: ${e.javaClass.simpleName}")
-                    Result(errorCode = -4)
-                }
-                autoDownload(c, api, pictures)
-                unauthorizedKey = ""
-                running.set(false)
-                Log.i("$TAG Sync done: $result")
-                if (result.calls + result.texts > 0) {
-                    for (listener in listeners) listener.onHistoryImported(result.calls, result.texts)
-                } else if (flagsChanged) {
-                    for (listener in listeners) listener.onHistoryFlagsUpdated()
-                }
-                done(result)
+                importStep(c, api, import, flagsChanged, ::done)
             }, "history import")
         }, "History sync").start()
     }
 
     /**
      * Group texts skipped earlier because their room did not exist: ask the PBX for them again and import the ones
-     * that have a room now (importAll keeps the rest pending). Ids the PBX no longer returns (out of the window,
+     * that have a room now (the import keeps the rest pending). Ids the PBX no longer returns (out of the window,
      * deleted) are dropped. Failures only log, the next sync tries again.
      */
     @WorkerThread
@@ -353,170 +335,260 @@ class HistorySync(context: Context) {
         return core.defaultAccount
     }
 
-    @WorkerThread
-    private fun importAll(
-        core: Core,
-        account: Account,
-        identity: String,
-        calls: List<JSONObject>,
-        texts: List<JSONObject>,
-        nextCalls: String,
-        nextTexts: String,
-        pictures: MutableList<Pair<ChatMessage, String>>
-    ): Result {
-        val local = account.params.identityAddress
-        if (core.globalState != GlobalState.On || local == null || local.asStringUriOnly() != identity ||
-            !core.accountList.contains(account)
-        ) {
-            Log.w("$TAG Core or account changed while fetching, dropping this sync")
-            return Result(errorCode = -5)
-        }
-
+    /** State of one import, carried from one core thread step to the next. */
+    private class Import(
+        val account: Account,
+        val identity: String,
+        val calls: List<JSONObject>,
+        val texts: List<JSONObject>,
+        val nextCalls: String,
+        val nextTexts: String
+    ) {
+        var callIndex = 0
+        var textIndex = 0
         var importedCalls = 0
         var duplicateCalls = 0
-        var invalid = 0
-        var liveLogs: List<org.linphone.core.CallLog>? = null
-        for (item in calls) {
-            val id = item.optString("id")
-            val incoming = item.optString("direction") == "in"
-            val remote = callPeer(account, item.str("remote_number"), item.str("remote_name"), incoming)
-            if (id.isEmpty() || remote == null) {
-                invalid++
-                continue
-            }
-            val start = item.optLong("start")
-            val answer = if (item.isNull("answer")) 0L else item.optLong("answer")
-            val status = callStatus(item.optString("status"), incoming)
-            val log = core.importCallLog(
-                if (incoming) remote else local,
-                if (incoming) local else remote,
-                if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing,
-                item.optInt("duration"),
-                start,
-                if (status == Call.Status.Success && answer == 0L) start else answer,
-                status,
-                "pbx:$id",
-                id,
-                CALL_MATCH_WINDOW
-            )
-            val hasRecording = item.optBoolean("has_recording")
-            if (log != null) {
-                importedCalls++
-            } else {
-                duplicateCalls++
-                if (hasRecording) {
-                    // matched a live call log: remember which one so it shows the recording too
-                    val logs = liveLogs ?: core.callLogs.filter { !it.callId.orEmpty().startsWith("pbx:") }.also { liveLogs = it }
-                    val digits = remote.username.orEmpty().filter { it.isDigit() }.takeLast(10)
-                    val dir = if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing
-                    logs.find {
-                        it.dir == dir && kotlin.math.abs(it.startDate - start) <= CALL_MATCH_WINDOW &&
-                            it.remoteAddress.username.orEmpty().filter { c -> c.isDigit() }.takeLast(10) == digits
-                    }?.callId?.let { recordings.alias(it, id) }
-                }
-            }
-            recordings.put(
-                id,
-                hasRecording,
-                item.optBoolean("has_transcript"),
-                item.optBoolean("mine", true),
-                item.optBoolean("transcript_pending")
-            )
-        }
-
         var importedTexts = 0
         var duplicateTexts = 0
         var group = 0
         var media = 0
+        var invalid = 0
+        var liveLogs: List<org.linphone.core.CallLog>? = null
         val rooms = HashMap<String, ChatRoom?>()
         val groupRooms = HashMap<String, ChatRoom?>()
-        val domain = local.domain.orEmpty()
         val seen = HashSet<String>()
-        for (item in texts.sortedBy { it.optLong("time") }) {
-            if (!seen.add(item.optString("id"))) continue
-            val id = item.optString("id")
-            val incoming = item.optString("direction") == "in"
-            val time = item.optLong("time")
-            val text = if (item.isNull("text")) "" else item.optString("text")
-            // pictures: a file transfer content with the PBX's signed URL, downloaded only when tapped
-            val mediaJson = item.optJSONObject("media")
-            val mediaUrl = mediaJson?.optString("url").orEmpty()
-            val isMedia = mediaUrl.startsWith("https://") || (BuildConfig.DEBUG && mediaUrl.startsWith("http://"))
-            if (text.isBlank() && !isMedia) {
-                media++
-                continue
+        val pictures = ArrayList<Pair<ChatMessage, String>>()
+        val started = android.os.SystemClock.elapsedRealtime()
+        var steps = 0
+
+        val finished: Boolean get() = callIndex >= calls.size && textIndex >= texts.size
+    }
+
+    /**
+     * Imports what fits in [STEP_BUDGET_MS] (one database transaction), then queues the rest behind whatever else
+     * waits for the core thread: a big first sync used to hold the core thread for half a minute, so calls, SIP
+     * and every screen waited for it. Steps also wait while a call is active. Cursors move and listeners run once,
+     * after the last step; an import cut short (app killed) starts again from the old cursors and skips what is
+     * already stored.
+     */
+    @WorkerThread
+    private fun importStep(core: Core, api: HistoryApi, import: Import, flagsChanged: Boolean, done: (Result) -> Unit) {
+        fun finish(result: Result) {
+            autoDownload(core, api, import.pictures)
+            unauthorizedKey = ""
+            running.set(false)
+            Log.i("$TAG Sync done in [${android.os.SystemClock.elapsedRealtime() - import.started}] ms, [${import.steps}] step(s): $result")
+            if (result.calls + result.texts > 0) {
+                for (listener in listeners) listener.onHistoryImported(result.calls, result.texts)
+            } else if (flagsChanged) {
+                for (listener in listeners) listener.onHistoryFlagsUpdated()
             }
-            if (id.isEmpty()) {
-                invalid++
-                continue
-            }
-            val room: ChatRoom?
-            var sender: Address? = null
-            if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
-                // only into the bridged group room live group messages use; none (no conference server) = skip
-                val roomAddress = if (item.isNull("group_room")) "" else item.optString("group_room")
-                if (roomAddress.isEmpty() || account.params.conferenceFactoryAddress == null) {
-                    // kept and asked for again on later syncs, until the room exists or it leaves the window
-                    if (id.isNotEmpty()) groupPending.put(id, time)
-                    group++
-                    continue
+            done(result)
+        }
+
+        val local = import.account.params.identityAddress
+        if (core.globalState != GlobalState.On || local == null || local.asStringUriOnly() != import.identity ||
+            !core.accountList.contains(import.account)
+        ) {
+            Log.w("$TAG Core or account changed while importing, dropping this sync")
+            recordings.save()
+            groupPending.save()
+            finish(Result(errorCode = -5))
+            return
+        }
+
+        val stepEnd = android.os.SystemClock.elapsedRealtime() + STEP_BUDGET_MS
+        import.steps++
+        try {
+            // one database transaction per step instead of one per item
+            val batched = core.beginHistoryImport()
+            try {
+                while (!import.finished && android.os.SystemClock.elapsedRealtime() < stepEnd) {
+                    if (import.callIndex < import.calls.size) {
+                        importCall(core, import, local, import.calls[import.callIndex++])
+                    } else {
+                        importText(core, import, local, import.texts[import.textIndex++])
+                    }
                 }
-                groupPending.remove(id)
-                room = if (groupRooms.containsKey(roomAddress)) {
-                    groupRooms[roomAddress]
-                } else {
-                    groupRoom(core, account, domain, roomAddress, item).also { groupRooms[roomAddress] = it }
-                }
-                if (incoming) {
-                    val from = item.optString("remote_number").filter { it.isDigit() }
-                    sender = if (from.isEmpty()) null else core.interpretUrl("sip:$from@$domain", false)
-                }
-            } else {
-                val number = item.str("remote_e164").ifEmpty { item.str("remote_number") }.trim()
-                val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
-                if (base == null) {
-                    invalid++
-                    continue
-                }
-                val peer = LinphoneUtils.getChatPeerAddress(base, account, quiet = true)
-                val key = peer.asStringUriOnly()
-                room = if (rooms.containsKey(key)) rooms[key] else oneToOneRoom(core, account, peer).also { rooms[key] = it }
+            } finally {
+                if (batched) core.endHistoryImport()
             }
-            if (room == null) {
-                invalid++
-                continue
-            }
-            val message = if (isMedia) {
-                room.importFileMessage(
-                    sender,
-                    mediaUrl,
-                    mediaJson?.optString("name").orEmpty().ifEmpty { "picture" },
-                    mediaJson?.optString("content_type")?.takeIf { it.isNotEmpty() },
-                    mediaJson?.optInt("size") ?: 0,
-                    incoming,
-                    time,
-                    id,
-                    TEXT_MATCH_WINDOW
-                )
-            } else {
-                room.importMessageFrom(sender, text, incoming, time, id, TEXT_MATCH_WINDOW)
-            }
-            if (message != null) {
-                importedTexts++
-                // the SDK content type is the file transfer XML's: the picture's own type comes from the PBX
-                if (isMedia && mediaJson?.optString("content_type").orEmpty().startsWith("image/")) pictures.add(Pair(message, mediaUrl))
-            } else {
-                duplicateTexts++
-            }
+        } catch (e: Exception) {
+            Log.e("$TAG Import failed: ${e.javaClass.simpleName}")
+            recordings.save()
+            groupPending.save()
+            finish(Result(errorCode = -4))
+            return
+        }
+
+        if (!import.finished) {
+            queueStep(api, import, flagsChanged, done)
+            return
         }
 
         recordings.save()
         groupPending.save()
         // cursors move only once everything up to them is stored
-        core.config.setString(SECTION, "history_calls_cursor", nextCalls)
-        core.config.setString(SECTION, "history_texts_cursor", nextTexts)
+        core.config.setString(SECTION, "history_calls_cursor", import.nextCalls)
+        core.config.setString(SECTION, "history_texts_cursor", import.nextTexts)
         core.config.sync()
-        return Result(importedCalls, importedTexts, duplicateCalls, duplicateTexts, group, media, invalid)
+        finish(
+            Result(
+                import.importedCalls, import.importedTexts, import.duplicateCalls, import.duplicateTexts,
+                import.group, import.media, import.invalid
+            )
+        )
+    }
+
+    /** The next step goes behind what is queued on the core thread now, and waits while a call is active. */
+    @AnyThread
+    private fun queueStep(api: HistoryApi, import: Import, flagsChanged: Boolean, done: (Result) -> Unit) {
+        coreContext.postOnCoreThread { core ->
+            if (core.callsNb > 0) {
+                coreContext.postOnCoreThreadDelayed({ queueStep(api, import, flagsChanged, done) }, 1000)
+            } else {
+                importStep(core, api, import, flagsChanged, done)
+            }
+        }
+    }
+
+    @WorkerThread
+    private fun importCall(core: Core, import: Import, local: Address, item: JSONObject) {
+        val account = import.account
+        val id = item.optString("id")
+        val incoming = item.optString("direction") == "in"
+        val remote = callPeer(account, item.str("remote_number"), item.str("remote_name"), incoming)
+        if (id.isEmpty() || remote == null) {
+            import.invalid++
+            return
+        }
+        val start = item.optLong("start")
+        val answer = if (item.isNull("answer")) 0L else item.optLong("answer")
+        val status = callStatus(item.optString("status"), incoming)
+        val log = core.importCallLog(
+            if (incoming) remote else local,
+            if (incoming) local else remote,
+            if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing,
+            item.optInt("duration"),
+            start,
+            if (status == Call.Status.Success && answer == 0L) start else answer,
+            status,
+            "pbx:$id",
+            id,
+            CALL_MATCH_WINDOW
+        )
+        val hasRecording = item.optBoolean("has_recording")
+        if (log != null) {
+            import.importedCalls++
+        } else {
+            import.duplicateCalls++
+            if (hasRecording) {
+                // matched a live call log: remember which one so it shows the recording too
+                val logs = import.liveLogs ?: core.callLogs.filter {
+                    !it.callId.orEmpty().startsWith("pbx:")
+                }.also { import.liveLogs = it }
+                val digits = remote.username.orEmpty().filter { it.isDigit() }.takeLast(10)
+                val dir = if (incoming) Call.Dir.Incoming else Call.Dir.Outgoing
+                logs.find {
+                    it.dir == dir && kotlin.math.abs(it.startDate - start) <= CALL_MATCH_WINDOW &&
+                        it.remoteAddress.username.orEmpty().filter { c -> c.isDigit() }.takeLast(10) == digits
+                }?.callId?.let { recordings.alias(it, id) }
+            }
+        }
+        recordings.put(
+            id,
+            hasRecording,
+            item.optBoolean("has_transcript"),
+            item.optBoolean("mine", true),
+            item.optBoolean("transcript_pending")
+        )
+    }
+
+    @WorkerThread
+    private fun importText(core: Core, import: Import, local: Address, item: JSONObject) {
+        val account = import.account
+        if (!import.seen.add(item.optString("id"))) return
+        val id = item.optString("id")
+        val incoming = item.optString("direction") == "in"
+        val time = item.optLong("time")
+        val text = if (item.isNull("text")) "" else item.optString("text")
+        // pictures: a file transfer content with the PBX's signed URL, downloaded only when tapped
+        val mediaJson = item.optJSONObject("media")
+        val mediaUrl = mediaJson?.optString("url").orEmpty()
+        val isMedia = mediaUrl.startsWith("https://") || (BuildConfig.DEBUG && mediaUrl.startsWith("http://"))
+        if (text.isBlank() && !isMedia) {
+            import.media++
+            return
+        }
+        if (id.isEmpty()) {
+            import.invalid++
+            return
+        }
+        val domain = local.domain.orEmpty()
+        val room: ChatRoom?
+        var sender: Address? = null
+        if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
+            // only into the bridged group room live group messages use; none (no conference server) = skip
+            val roomAddress = if (item.isNull("group_room")) "" else item.optString("group_room")
+            if (roomAddress.isEmpty() || account.params.conferenceFactoryAddress == null) {
+                // kept and asked for again on later syncs, until the room exists or it leaves the window
+                if (id.isNotEmpty()) groupPending.put(id, time)
+                import.group++
+                return
+            }
+            groupPending.remove(id)
+            room = if (import.groupRooms.containsKey(roomAddress)) {
+                import.groupRooms[roomAddress]
+            } else {
+                groupRoom(core, account, domain, roomAddress, item).also { import.groupRooms[roomAddress] = it }
+            }
+            if (incoming) {
+                val from = item.optString("remote_number").filter { it.isDigit() }
+                sender = if (from.isEmpty()) null else core.interpretUrl("sip:$from@$domain", false)
+            }
+        } else {
+            val number = item.str("remote_e164").ifEmpty { item.str("remote_number") }.trim()
+            val base = if (number.isEmpty()) null else LinphoneUtils.interpretUrl(number, account)
+            if (base == null) {
+                import.invalid++
+                return
+            }
+            val peer = LinphoneUtils.getChatPeerAddress(base, account, quiet = true)
+            val key = peer.asStringUriOnly()
+            room = if (import.rooms.containsKey(key)) {
+                import.rooms[key]
+            } else {
+                oneToOneRoom(core, account, peer).also { import.rooms[key] = it }
+            }
+        }
+        if (room == null) {
+            import.invalid++
+            return
+        }
+        val message = if (isMedia) {
+            room.importFileMessage(
+                sender,
+                mediaUrl,
+                mediaJson?.optString("name").orEmpty().ifEmpty { "picture" },
+                mediaJson?.optString("content_type")?.takeIf { it.isNotEmpty() },
+                mediaJson?.optInt("size") ?: 0,
+                incoming,
+                time,
+                id,
+                TEXT_MATCH_WINDOW
+            )
+        } else {
+            room.importMessageFrom(sender, text, incoming, time, id, TEXT_MATCH_WINDOW)
+        }
+        if (message != null) {
+            import.importedTexts++
+            // the SDK content type is the file transfer XML's: the picture's own type comes from the PBX
+            if (isMedia && mediaJson?.optString("content_type").orEmpty().startsWith("image/")) {
+                import.pictures.add(Pair(message, mediaUrl))
+            }
+        } else {
+            import.duplicateTexts++
+        }
     }
 
     /** JSON string field, "" when missing or null (optString turns a JSON null into the text "null"). */

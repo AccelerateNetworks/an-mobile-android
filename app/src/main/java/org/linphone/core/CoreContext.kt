@@ -218,6 +218,10 @@ class CoreContext
 
     private var previousCallState = Call.State.Idle
 
+    // registration bookkeeping for the presence refresh after a lost connection (core thread only)
+    private val lastRegistrationStates = HashMap<String, RegistrationState?>()
+    private val hadRegistration = HashSet<String>()
+
     private val coreListener = object : CoreListenerStub() {
         @WorkerThread
         override fun onPushNotificationReceived(core: Core, payload: String?) {
@@ -644,7 +648,28 @@ class CoreContext
             state: RegistrationState?,
             message: String
         ) {
-            if (state == RegistrationState.Ok) historySync.autoSync(core)
+            val key = account.params.identityAddress?.asStringUriOnly().orEmpty()
+            val previous = lastRegistrationStates.put(key, state)
+            if (state == RegistrationState.Ok) {
+                // Registered again after the connection was lost (proxy restart, network change): the server may
+                // still send presence on the old subscriptions, which the SDK refuses, so busy lamps would stay
+                // stale. Start the presence subscriptions over.
+                if (key in hadRegistration &&
+                    (previous == RegistrationState.Failed || previous == RegistrationState.Progress)
+                ) {
+                    for (friendList in core.friendsLists) {
+                        if (friendList.isSubscriptionsEnabled) {
+                            Log.i(
+                                "$TAG Registered again after a lost connection, refreshing friend list [${friendList.displayName}] subscriptions"
+                            )
+                            friendList.isSubscriptionsEnabled = false
+                            friendList.isSubscriptionsEnabled = true
+                        }
+                    }
+                }
+                hadRegistration.add(key)
+                historySync.autoSync(core)
+            }
         }
 
         @WorkerThread

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.linphone</groupId>
+  <artifactId>linphone-sdk-android</artifactId>
+  <version>5.5.46-an1-sent2</version>
+  <packaging>aar</packaging>
+  <name>Linphone</name>
+  <description>Instant messaging and voice/video over IP (VoIP) library</description>
+  <url>https://linphone.org/</url>
+  <licenses>
+    <license>
+      <name>GNU GENERAL PUBLIC LICENSE, Version 3.0</name>
+      <url>https://www.gnu.org/licenses/gpl-3.0.en.html</url>
+    </license>
+  </licenses>
+  <scm>
+    <connection>scm:git:https://gitlab.linphone.org/BC/public/linphone-sdk.git</connection>
+    <url>https://gitlab.linphone.org/BC/public/linphone-sdk</url>
+  </scm>
+</project>

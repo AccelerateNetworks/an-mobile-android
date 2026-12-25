@@ -26,7 +26,8 @@ import org.linphone.core.CallLog
 import org.linphone.core.tools.Log
 
 /**
- * Server call ids that have a recording (and maybe a transcript), from the history sync.
+ * Per server call id, from the history sync: recording, transcript, transcript still pending, and whether
+ * the call was this extension's own.
  * A call log carries the server id as refKey (or "pbx:<id>" call id) when it was imported; a live
  * call log the import matched as a duplicate is mapped by its own call id.
  */
@@ -35,9 +36,16 @@ class HistoryRecordings(private val file: File) {
         private const val TAG = "[History Recordings]"
         private const val RECORDING = 1
         private const val TRANSCRIPT = 2
+
+        // the PBX says this extension was not on the call (ring group or queue call that rang it, or would have)
+        private const val NOT_MINE = 4
+
+        // recorded, transcript not written yet: the sync asks the PBX again (action=flags)
+        private const val PENDING = 8
     }
 
-    class Recording(val id: String, val hasTranscript: Boolean)
+    /** What the PBX keeps for one call: the recording (only calls this extension answered) and/or its transcript. */
+    class Recording(val id: String, val hasRecording: Boolean, val hasTranscript: Boolean)
 
     private val flags = HashMap<String, Int>()
     private val aliases = HashMap<String, String>()
@@ -59,15 +67,31 @@ class HistoryRecordings(private val file: File) {
     }
 
     @Synchronized
-    fun put(id: String, hasRecording: Boolean, hasTranscript: Boolean) {
+    fun put(id: String, hasRecording: Boolean, hasTranscript: Boolean, mine: Boolean = true, pending: Boolean = false) {
         load()
-        val value = (if (hasRecording) RECORDING else 0) or (if (hasTranscript) TRANSCRIPT else 0)
+        val value = (if (hasRecording) RECORDING else 0) or (if (hasTranscript) TRANSCRIPT else 0) or
+            (if (mine) 0 else NOT_MINE) or (if (pending) PENDING else 0)
         if (value == 0) {
             if (flags.remove(id) != null) dirty = true
         } else if (flags[id] != value) {
             flags[id] = value
             dirty = true
         }
+    }
+
+    /** Flags re-read from the PBX for a call already stored (keeps "mine"). */
+    @Synchronized
+    fun update(id: String, hasRecording: Boolean, hasTranscript: Boolean, pending: Boolean) {
+        load()
+        val mine = (flags[id] ?: 0) and NOT_MINE == 0
+        put(id, hasRecording, hasTranscript, mine, pending)
+    }
+
+    /** Server ids still waiting for a transcript, newest first is not known here: the caller caps the count. */
+    @Synchronized
+    fun pendingIds(): List<String> {
+        load()
+        return flags.filter { it.value and PENDING != 0 }.keys.toList()
     }
 
     @Synchronized
@@ -117,8 +141,21 @@ class HistoryRecordings(private val file: File) {
         )
         for (id in candidates) {
             val value = flags[id] ?: continue
-            if (value and RECORDING != 0) return Recording(id, value and TRANSCRIPT != 0)
+            if (value and (RECORDING or TRANSCRIPT) != 0) return Recording(id, value and RECORDING != 0, value and TRANSCRIPT != 0)
         }
         return null
+    }
+
+    /**
+     * True for an imported call log the PBX marked as not this extension's own call (a ring group or queue call
+     * someone else took or nobody took). Live call logs always count as mine: they rang this phone.
+     */
+    @AnyThread
+    @Synchronized
+    fun isNotMine(callLog: CallLog): Boolean {
+        load()
+        val callId = callLog.callId.orEmpty()
+        if (!callId.startsWith("pbx:")) return false
+        return (flags[callId.removePrefix("pbx:")] ?: 0) and NOT_MINE != 0
     }
 }

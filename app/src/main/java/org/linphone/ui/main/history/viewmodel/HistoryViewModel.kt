@@ -125,8 +125,16 @@ class HistoryViewModel
         }
     }
 
-    private val historyImportListener = HistorySync.Listener { calls, _ ->
-        if (calls > 0 && ::address.isInitialized) computeCallLogs()
+    private val historyImportListener = object : HistorySync.Listener {
+        @WorkerThread
+        override fun onHistoryImported(calls: Int, texts: Int) {
+            if (calls > 0 && ::address.isInitialized) computeCallLogs()
+        }
+
+        @WorkerThread
+        override fun onHistoryFlagsUpdated() {
+            if (::address.isInitialized) computeCallLogs()
+        }
     }
 
     init {

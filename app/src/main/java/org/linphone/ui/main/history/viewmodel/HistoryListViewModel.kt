@@ -59,6 +59,12 @@ class HistoryListViewModel
 
     val missedCallsFilterSelected = MutableLiveData<Boolean>()
 
+    // "My calls" (default when the PBX history sync is on): hides imported ring group and queue calls this
+    // extension did not take part in. Missed applies it too.
+    val myCallsFilterSelected = MutableLiveData<Boolean>()
+
+    val showMyCallsFilter = MutableLiveData<Boolean>()
+
     var keepCallsFilterOnViewRecreation = false
 
     var scrollToTopOnNextUpdate = false
@@ -75,6 +81,9 @@ class HistoryListViewModel
 
     @Volatile
     private var missedCallsOnly = false
+
+    @Volatile
+    private var myCallsOnly = true
 
     private var waitingForMagicSearchResults = false
 
@@ -111,10 +120,18 @@ class HistoryListViewModel
         }
     }
 
-    private val historyImportListener = HistorySync.Listener { calls, _ ->
-        if (calls > 0) {
-            Log.i("$TAG Call logs were imported from the PBX, updating list")
-            scrollToTopOnNextUpdate = true
+    private val historyImportListener = object : HistorySync.Listener {
+        @WorkerThread
+        override fun onHistoryImported(calls: Int, texts: Int) {
+            if (calls > 0) {
+                Log.i("$TAG Call logs were imported from the PBX, updating list")
+                scrollToTopOnNextUpdate = true
+                computeCallLogsList(currentFilter)
+            }
+        }
+
+        @WorkerThread
+        override fun onHistoryFlagsUpdated() {
             computeCallLogsList(currentFilter)
         }
     }
@@ -133,8 +150,13 @@ class HistoryListViewModel
     init {
         fetchInProgress.value = true
         missedCallsFilterSelected.value = false
+        myCallsFilterSelected.value = false
+        showMyCallsFilter.value = false
 
         coreContext.postOnCoreThread { core ->
+            val syncOn = coreContext.historySync.isConfigured(core)
+            showMyCallsFilter.postValue(syncOn)
+            myCallsFilterSelected.postValue(syncOn && myCallsOnly && !missedCallsOnly)
             coreContext.contactsManager.addListener(contactsListener)
             core.addListener(coreListener)
             coreContext.historySync.addListener(historyImportListener)
@@ -177,22 +199,29 @@ class HistoryListViewModel
     }
 
     @UiThread
+    fun showMyCalls() {
+        setCallsFilter(missedOnly = false, mineOnly = true)
+    }
+
+    @UiThread
     fun showAllCalls() {
-        setMissedCallsOnly(false)
+        setCallsFilter(missedOnly = false, mineOnly = false)
     }
 
     @UiThread
     fun showMissedCalls() {
-        setMissedCallsOnly(true)
+        setCallsFilter(missedOnly = true, mineOnly = true)
     }
 
     @UiThread
-    private fun setMissedCallsOnly(missedOnly: Boolean) {
-        if (missedCallsOnly == missedOnly) return
+    private fun setCallsFilter(missedOnly: Boolean, mineOnly: Boolean) {
+        if (missedCallsOnly == missedOnly && myCallsOnly == mineOnly) return
 
-        Log.i("$TAG Calls filter changed, missed calls only is now [$missedOnly]")
+        Log.i("$TAG Calls filter changed, missed calls only is now [$missedOnly], my calls only [$mineOnly]")
         missedCallsOnly = missedOnly
+        myCallsOnly = mineOnly
         missedCallsFilterSelected.value = missedOnly
+        myCallsFilterSelected.value = showMyCallsFilter.value == true && mineOnly && !missedOnly
         scrollToTopOnNextUpdate = true
         filter()
     }
@@ -216,6 +245,8 @@ class HistoryListViewModel
         }
 
         val missedOnly = missedCallsOnly
+        val mineOnly = myCallsOnly
+        val recordings = coreContext.historySync.recordings
         val isFilterEmpty = filter.isEmpty()
         val searchContacts = !isFilterEmpty && !missedOnly
         waitingForMagicSearchResults = searchContacts
@@ -241,6 +272,7 @@ class HistoryListViewModel
 
         for (callLog in logs) {
             if (missedOnly && !LinphoneUtils.isCallLogMissed(callLog)) continue
+            if (mineOnly && recordings.isNotMine(callLog)) continue
 
             val model = CallLogModel(callLog)
             if (isCallLogMatchingFilter(model, filter)) {

@@ -38,7 +38,8 @@ import org.linphone.utils.AppUtils
 import org.linphone.utils.DialogUtils
 
 /**
- * Plays a call recording kept on the PBX, streamed (MediaPlayer sends Range requests) with the
+ * Plays a call recording kept on the PBX (or only shows the transcript when this extension may read it
+ * but has no recording), streamed (MediaPlayer sends Range requests) with the
  * device's history token, and shows its transcript when there is one.
  */
 class CallRecordingDialogModel(private val recording: HistoryRecordings.Recording, val title: String) {
@@ -56,9 +57,12 @@ class CallRecordingDialogModel(private val recording: HistoryRecordings.Recordin
         }
     }
 
+    // ring group and queue members get the transcript of calls they did not take, without the recording
+    val hasRecording = recording.hasRecording
+
     val isPlaying = MutableLiveData(false)
 
-    val isLoading = MutableLiveData(true)
+    val isLoading = MutableLiveData(recording.hasRecording)
 
     // 0..1000 of the recording length
     val progress = MutableLiveData(0)
@@ -95,7 +99,7 @@ class CallRecordingDialogModel(private val recording: HistoryRecordings.Recordin
                     failed()
                     return@postOnMainThread
                 }
-                prepare(context, api)
+                if (recording.hasRecording) prepare(context, api)
                 if (recording.hasTranscript) fetchTranscript(api)
             }
         }

@@ -60,6 +60,24 @@ class HistoryApi(val url: String, private val token: String) {
 
     fun recordingUrl(id: String): String = query("action=recording&id=" + URLEncoder.encode(id, "UTF-8"))
 
+    class Flags(val id: String, val hasRecording: Boolean, val hasTranscript: Boolean, val pending: Boolean)
+
+    /** Current flags of calls already synced (at most 100 ids); ids the PBX leaves out are no longer in scope. */
+    @WorkerThread
+    fun flags(ids: List<String>): List<Flags> {
+        if (ids.isEmpty()) return emptyList()
+        val json = get("action=flags&ids=" + URLEncoder.encode(ids.take(100).joinToString(","), "UTF-8"))
+        val array = json.optJSONArray("items") ?: return emptyList()
+        val out = ArrayList<Flags>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            if (id.isEmpty()) continue
+            out.add(Flags(id, o.optBoolean("has_recording"), o.optBoolean("has_transcript"), o.optBoolean("transcript_pending")))
+        }
+        return out
+    }
+
     private fun query(q: String): String = url + (if (url.contains("?")) "&" else "?") + q
 
     private fun get(q: String): JSONObject {

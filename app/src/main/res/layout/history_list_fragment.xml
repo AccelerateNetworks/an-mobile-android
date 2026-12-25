@@ -89,6 +89,27 @@
 
                     <androidx.appcompat.widget.AppCompatTextView
                         style="@style/default_text_style_700"
+                        android:id="@+id/calls_filter_mine"
+                        android:onClick="@{() -> viewModel.showMyCalls()}"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="32dp"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text="@string/history_list_filter_my_calls"
+                        android:textColor="@{viewModel.myCallsFilterSelected ? @color/bc_white : @color/main2_600, default=@color/main2_600}"
+                        android:background="@{viewModel.myCallsFilterSelected ? @drawable/shape_squircle_main1_500_r10_background : null}"
+                        android:selected="@{viewModel.myCallsFilterSelected}"
+                        android:visibility="@{viewModel.showMyCallsFilter ? View.VISIBLE : View.GONE, default=gone}" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/default_text_style_700"
                         android:id="@+id/calls_filter_all"
                         android:onClick="@{() -> viewModel.showAllCalls()}"
                         android:layout_width="0dp"
@@ -103,9 +124,9 @@
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/history_list_filter_all_calls"
-                        android:textColor="@{viewModel.missedCallsFilterSelected ? @color/main2_600 : @color/bc_white, default=@color/bc_white}"
-                        android:background="@{viewModel.missedCallsFilterSelected ? null : @drawable/shape_squircle_main1_500_r10_background}"
-                        android:selected="@{!viewModel.missedCallsFilterSelected}" />
+                        android:textColor="@{viewModel.missedCallsFilterSelected || viewModel.myCallsFilterSelected ? @color/main2_600 : @color/bc_white, default=@color/bc_white}"
+                        android:background="@{viewModel.missedCallsFilterSelected || viewModel.myCallsFilterSelected ? null : @drawable/shape_squircle_main1_500_r10_background}"
+                        android:selected="@{!viewModel.missedCallsFilterSelected &amp;&amp; !viewModel.myCallsFilterSelected}" />
 
                     <androidx.appcompat.widget.AppCompatTextView
                         style="@style/default_text_style_700"

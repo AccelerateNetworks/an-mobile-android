@@ -59,6 +59,10 @@ class HistorySync(context: Context) {
     fun interface Listener {
         @WorkerThread
         fun onHistoryImported(calls: Int, texts: Int)
+
+        /** Recording/transcript flags of calls already in the history changed (a pending transcript arrived). */
+        @WorkerThread
+        fun onHistoryFlagsUpdated() { }
     }
 
     class Result(
@@ -185,6 +189,7 @@ class HistorySync(context: Context) {
                 return@Thread
             }
             Log.i("$TAG Fetched [${calls.size}] call(s) and [${texts.size}] text(s)")
+            val flagsChanged = refreshPending(api, calls)
             coreContext.postOnCoreThreadWhenAvailableForHeavyTask({ c ->
                 val result = try {
                     // one database transaction for the whole batch instead of one per item
@@ -203,10 +208,43 @@ class HistorySync(context: Context) {
                 Log.i("$TAG Sync done: $result")
                 if (result.calls + result.texts > 0) {
                     for (listener in listeners) listener.onHistoryImported(result.calls, result.texts)
+                } else if (flagsChanged) {
+                    for (listener in listeners) listener.onHistoryFlagsUpdated()
                 }
                 done(result)
             }, "history import")
         }, "History sync").start()
+    }
+
+    /**
+     * Transcripts are written minutes after the call, after the sync cursor passed it: ask again for the calls
+     * that were recorded without a transcript yet (the PBX stops reporting them pending after two days).
+     * Failures only log, the next sync tries again.
+     */
+    @WorkerThread
+    private fun refreshPending(api: HistoryApi, fetched: List<JSONObject>): Boolean {
+        val inThisSync = fetched.map { it.optString("id") }.toHashSet()
+        val ids = recordings.pendingIds().filter { it !in inThisSync }.take(100)
+        if (ids.isEmpty()) return false
+        return try {
+            val answer = api.flags(ids).associateBy { it.id }
+            for (id in ids) {
+                val f = answer[id]
+                if (f == null) {
+                    // out of scope now (window passed, device moved): stop asking
+                    recordings.update(id, hasRecording = false, hasTranscript = false, pending = false)
+                } else {
+                    recordings.update(id, f.hasRecording, f.hasTranscript, f.pending)
+                }
+            }
+            recordings.save()
+            val arrived = answer.values.count { it.hasTranscript }
+            Log.i("$TAG Re-read flags of [${ids.size}] call(s) waiting for a transcript, [$arrived] now have one")
+            arrived > 0
+        } catch (e: Exception) {
+            Log.w("$TAG Flags refresh failed: ${e.javaClass.simpleName} ${(e as? HistoryApi.ApiException)?.code ?: 0}")
+            false
+        }
     }
 
     @WorkerThread
@@ -301,7 +339,13 @@ class HistorySync(context: Context) {
                     }?.callId?.let { recordings.alias(it, id) }
                 }
             }
-            recordings.put(id, hasRecording, item.optBoolean("has_transcript"))
+            recordings.put(
+                id,
+                hasRecording,
+                item.optBoolean("has_transcript"),
+                item.optBoolean("mine", true),
+                item.optBoolean("transcript_pending")
+            )
         }
 
         var importedTexts = 0

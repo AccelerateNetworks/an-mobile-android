@@ -23,6 +23,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.os.PowerManager
+import android.os.StrictMode
 import androidx.annotation.MainThread
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -60,6 +61,14 @@ class LinphoneApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         val context = applicationContext
+
+        if (BuildConfig.DEBUG) {
+            // debug builds only: log disk and network access on the main thread (tag StrictMode), never crash
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork()
+                    .detectCustomSlowCalls().penaltyLog().build()
+            )
+        }
 
         val powerManager = context.getSystemService(POWER_SERVICE) as PowerManager
         val wakeLock = powerManager.newWakeLock(

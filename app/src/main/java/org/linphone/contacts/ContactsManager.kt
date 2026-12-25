@@ -51,6 +51,7 @@ import org.linphone.core.FriendList
 import org.linphone.core.FriendListListenerStub
 import org.linphone.core.MagicSearch
 import org.linphone.core.MagicSearchListenerStub
+import org.linphone.core.SearchResult
 import org.linphone.core.SecurityLevel
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.MainActivity
@@ -260,6 +261,7 @@ class ContactsManager
             when (status) {
                 FriendList.SyncStatus.Successful -> {
                     if (friendList.type == FriendList.Type.VCard4) {
+                        deduplicateProvisionedFriendLists(coreContext.core, preferredKeep = friendList)
                         enableDirectoryPresenceSubscriptions(friendList)
                     }
                     notifyContactsListChanged()
@@ -642,6 +644,7 @@ class ContactsManager
         loadContactsOnlyFromDefaultDirectory = corePreferences.fetchContactsFromDefaultDirectory
 
         core.addListener(coreListener)
+        deduplicateProvisionedFriendLists(core)
         for (list in core.friendsLists) {
             Log.i("$TAG Found existing friend list [${list.displayName}]")
             list.addListener(friendListListener)
@@ -666,6 +669,76 @@ class ContactsManager
                 )
                 list.synchronizeFriendsFromServer()
             }
+        }
+    }
+
+    @WorkerThread
+    fun deduplicateProvisionedFriendLists(core: Core, preferredKeep: FriendList? = null) {
+        val lists = core.friendsLists
+        if (lists.size <= 1) return
+        val activeProvisionedUri = core.config.getString("misc", "contacts-vcard-list", "").orEmpty()
+        var preferredIdx: Int? = null
+        val descriptors = lists.mapIndexed { idx, fl ->
+            if (preferredKeep != null && fl == preferredKeep) {
+                preferredIdx = idx
+            }
+            val name = fl.displayName.orEmpty()
+            val isBuiltIn = name == ContactLoader.NATIVE_ADDRESS_BOOK_FRIEND_LIST ||
+                name == ContactLoader.LINPHONE_ADDRESS_BOOK_FRIEND_LIST ||
+                fl.type == FriendList.Type.ApplicationCache
+            ContactDeduplicator.FriendListDescriptor(
+                index = idx,
+                displayName = name,
+                uri = fl.uri.orEmpty(),
+                isVCard4Directory = fl.type == FriendList.Type.VCard4,
+                isProtectedBuiltIn = isBuiltIn,
+                friendCount = fl.friends.size
+            )
+        }
+        val toRemove = ContactDeduplicator.selectStaleOrDuplicateVCard4ListsToRemove(
+            lists = descriptors,
+            activeProvisionedUri = activeProvisionedUri,
+            preferredKeepIndex = preferredIdx
+        )
+        if (toRemove.isEmpty()) return
+        for (idx in toRemove.asReversed()) {
+            val dup = lists[idx]
+            Log.w("$TAG Removing stale/duplicate provisioned VCard4 friend list [${dup.displayName}] with URI [${dup.uri}] (#39)")
+            dup.removeListener(friendListListener)
+            core.removeFriendList(dup)
+        }
+    }
+
+    @WorkerThread
+    fun deduplicateSearchResults(results: Array<SearchResult>): List<SearchResult> {
+        if (results.size <= 1) return results.toList()
+        val friendIndices = mutableListOf<Int>()
+        val candidates = mutableListOf<ContactDeduplicator.ContactCandidate>()
+        for (idx in results.indices) {
+            val friend = results[idx].friend ?: continue
+            friendIndices.add(idx)
+            val isNative = friend.friendList?.displayName == ContactLoader.NATIVE_ADDRESS_BOOK_FRIEND_LIST
+            candidates.add(
+                ContactDeduplicator.ContactCandidate(
+                    index = idx,
+                    nativePointer = friend.nativePointer,
+                    displayName = friend.name.orEmpty(),
+                    phoneNumbers = friend.phoneNumbers.toList(),
+                    sipUris = friend.addresses.map { it.asStringUriOnly() },
+                    isNative = isNative,
+                    isReadOnly = friend.isReadOnly,
+                    isStarred = friend.starred
+                )
+            )
+        }
+        if (candidates.size <= 1) return results.toList()
+        val keptFriendIndices = ContactDeduplicator.deduplicateIndices(candidates).toHashSet()
+        val droppedCount = friendIndices.size - keptFriendIndices.size
+        if (droppedCount > 0) {
+            Log.i("$TAG Deduplicated [$droppedCount] duplicate contact result(s) (#39)")
+        }
+        return results.filterIndexed { idx, res ->
+            res.friend == null || keptFriendIndices.contains(idx)
         }
     }
 

@@ -48,6 +48,8 @@ constructor() : GenericViewModel() {
     val accessLocalNetworkPermissionGranted = MutableLiveData<Boolean>()
 
     init {
+        // AN: camera is deferred until QR scan or taking a photo (iOS #9 parity)
+        cameraPermissionGranted.value = true
         hideReadContactsPermission.value = !corePreferences.importNativeContacts
         if (Compatibility.isAccessLocalNetworkPermissionGranted(coreContext.context)) {
             accessLocalNetworkPermissionGranted.postValue(true)

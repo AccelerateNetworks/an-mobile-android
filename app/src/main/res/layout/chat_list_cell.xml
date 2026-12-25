@@ -66,6 +66,22 @@
             app:layout_constraintStart_toEndOf="@id/avatar"
             app:layout_constraintEnd_toStartOf="@id/right_border"
             app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toTopOf="@id/subtitle"/>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style_300"
+            android:id="@+id/subtitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@{model.formattedSubtitle, default=`(206) 858-8757`}"
+            android:textSize="12sp"
+            android:textColor="?attr/color_main2_500"
+            android:visibility="@{model.formattedSubtitle.empty ? View.GONE : View.VISIBLE, default=gone}"
+            app:layout_constraintStart_toStartOf="@id/title"
+            app:layout_constraintEnd_toStartOf="@id/right_border"
+            app:layout_constraintTop_toBottomOf="@id/title"
             app:layout_constraintBottom_toTopOf="@id/last_message_or_composing"/>
 
         <androidx.appcompat.widget.AppCompatTextView
@@ -82,8 +98,8 @@
             textFont="@{model.unreadMessageCount > 0 ? NotoSansFont.NotoSansBold : NotoSansFont.NotoSansRegular}"
             app:layout_constraintStart_toStartOf="@id/title"
             app:layout_constraintEnd_toStartOf="@id/last_message_icon"
-            app:layout_constraintTop_toBottomOf="@id/title"
-            app:layout_constraintBottom_toBottomOf="parent"/>
+            app:layout_constraintTop_toTopOf="@id/last_message_or_composing"
+            app:layout_constraintBottom_toBottomOf="@id/last_message_or_composing"/>
 
         <ImageView
             android:id="@+id/conversation_removal_in_progress"
@@ -130,8 +146,8 @@
             textFont="@{model.isBeingDeleted || model.unreadMessageCount > 0 || model.isComposing ? NotoSansFont.NotoSansBold : NotoSansFont.NotoSansRegular}"
             app:layout_constraintStart_toEndOf="@id/last_message_icon"
             app:layout_constraintEnd_toStartOf="@id/right_border"
-            app:layout_constraintTop_toTopOf="@id/last_message_sender"
-            app:layout_constraintBottom_toBottomOf="@id/last_message_sender" />
+            app:layout_constraintTop_toBottomOf="@id/subtitle"
+            app:layout_constraintBottom_toBottomOf="parent" />
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/default_text_style_300"

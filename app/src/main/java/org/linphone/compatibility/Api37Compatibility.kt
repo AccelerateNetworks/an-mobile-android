@@ -31,11 +31,11 @@ class Api37Compatibility {
         private const val TAG = "[API 37 Compatibility]"
 
         fun getAllRequiredPermissionsArray(): Array<String> {
+            // AN: CAMERA is requested lazily when opening QR scanner or taking a photo (#9 parity)
             return arrayOf(
                 Manifest.permission.POST_NOTIFICATIONS,
                 Manifest.permission.READ_CONTACTS,
                 Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.CAMERA,
                 Manifest.permission.ACCESS_LOCAL_NETWORK
             )
         }

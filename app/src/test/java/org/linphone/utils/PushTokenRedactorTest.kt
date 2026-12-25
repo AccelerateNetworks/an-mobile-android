@@ -47,6 +47,18 @@ class PushTokenRedactorTest {
     }
 
     @Test
+    fun `eight characters are kept, nine are shortened`() {
+        assertEquals("pn-prid=12345678;", PushTokenRedactor.redact("pn-prid=12345678;"))
+        assertEquals("pn-prid=12345678...;", PushTokenRedactor.redact("pn-prid=123456789;"))
+    }
+
+    @Test
+    fun `token before a comma or quote`() {
+        assertEquals("pn-prid=dGVzdFRv...,expires=600", PushTokenRedactor.redact("pn-prid=$token,expires=600"))
+        assertEquals("\"pn-prid=dGVzdFRv...\"", PushTokenRedactor.redact("\"pn-prid=$token\""))
+    }
+
+    @Test
     fun `short or absent values and other lines are untouched`() {
         assertEquals("pn-prid=abc;", PushTokenRedactor.redact("pn-prid=abc;"))
         val plain = "Registration of [sip:1001@example.com] is Ok"

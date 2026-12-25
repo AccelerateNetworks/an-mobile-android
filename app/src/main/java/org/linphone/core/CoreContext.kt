@@ -768,6 +768,24 @@ class CoreContext
         }
 
         computeUserAgent()
+        runCatching {
+            val dbPath = core.config.getString(
+                "storage",
+                "uri",
+                "${context.filesDir.absolutePath}/linphone.db"
+            ).orEmpty()
+            val scheme = core.config.getString("app", "chat_peer_scheme", "sip").orEmpty().ifEmpty { "sip" }
+            val result = ConversationAliasMerger.runForAndroid(context, dbPath, scheme)
+            if (result.mergedRooms > 0 || result.renamedRooms > 0) {
+                Log.i(
+                    "$TAG ConversationAliasMerger merged=${result.mergedRooms} renamed=${result.renamedRooms} deduped=${result.dedupedMessages}"
+                )
+            } else if (result.skipped) {
+                Log.i("$TAG ConversationAliasMerger skipped (${result.skipReason})")
+            }
+        }.onFailure {
+            Log.e("$TAG ConversationAliasMerger failed (rolled back cleanly): $it")
+        }
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         core.start()
     }
@@ -775,6 +793,16 @@ class CoreContext
     @WorkerThread
     fun onCoreStarted() {
         Log.i("$TAG Core started, updating configuration if required")
+        runCatching {
+            val dbPath = core.config.getString(
+                "storage",
+                "uri",
+                "${context.filesDir.absolutePath}/linphone.db"
+            ).orEmpty()
+            // Core has opened the merged DB and loaded chat rooms; delete the short-lived backup.
+            core.chatRooms
+            ConversationAliasMerger.cleanupBackup(dbPath)
+        }
         core.videoCodecPriorityPolicy = CodecPriorityPolicy.Auto
 
         // Set in the Core the list of directories from which it is allowed to delete a file related to a chat message
@@ -840,20 +868,49 @@ class CoreContext
                 core.logCollectionUploadServerUrl = "https://files.linphone.org/http-file-transfer-server/hft.php"
             }
 
-            // AN: check for updates against our server, as iOS does, never against stock Linphone
-            // releases (which would offer AN users the Linphone app) (iOS #29 / #8)
-            val updateServerUrl = corePreferences.checkForUpdateServerUrl
-            if (updateServerUrl == "https://www.linphone.org/releases" || updateServerUrl == "https://download.linphone.org/releases") {
-                Log.i("$TAG Replacing update check server [$updateServerUrl] by Accelerate Networks one")
-                corePreferences.checkForUpdateServerUrl = "https://acceleratenetworks.sip.callpipe.com/app/linphone"
-            }
-
             corePreferences.linphoneConfigurationVersion = currentVersion
             Log.w(
                 "$TAG Core configuration updated to version [${corePreferences.linphoneConfigurationVersion}]"
             )
         } else {
             Log.i("$TAG No configuration migration required")
+        }
+
+        // Seed +6 dB mic gain default once for existing installs without overwriting user adjustments (#38)
+        if (org.linphone.utils.AudioGainConfig.seedDefaultMicGainIfUnset(
+                hasEntry = {
+                    core.config.hasEntry(
+                        org.linphone.utils.AudioGainConfig.SOUND_SECTION,
+                        org.linphone.utils.AudioGainConfig.MIC_GAIN_KEY
+                    ) != 0
+                },
+                setMicGain = { core.micGainDb = it }
+            )
+        ) {
+            Log.i(
+                "$TAG Seeded default mic_gain_db=[${org.linphone.utils.AudioGainConfig.DEFAULT_MIC_GAIN_DB}] dB"
+            )
+        }
+
+        // Clear legacy Belledonne server defaults without touching custom provisioned/MDM values (iOS #8 / #29)
+        val currentUpdateUrl = corePreferences.checkForUpdateServerUrl
+        val migratedUpdateUrlAlways = org.linphone.utils.UpdateCheckUrlMigration.migrateIfLegacy(currentUpdateUrl)
+        if (migratedUpdateUrlAlways != null) {
+            Log.i("$TAG Replacing legacy update check server [$currentUpdateUrl] with Accelerate Networks server")
+            corePreferences.checkForUpdateServerUrl = migratedUpdateUrlAlways
+        }
+        if (org.linphone.utils.UpdateCheckUrlMigration.clearLegacyBelledonneServerDefaults(
+                getString = { section, key -> core.config.getString(section, key, "") },
+                setString = { section, key, value -> core.config.setString(section, key, value) }
+            )
+        ) {
+            Log.i("$TAG Cleared legacy Belledonne server defaults (rls_uri / account_creator / contacts_filter)")
+        }
+        for (friendList in core.friendsLists) {
+            if (friendList.rlsAddress?.domain?.equals("sip.linphone.org", ignoreCase = true) == true) {
+                Log.i("$TAG Removing legacy Belledonne RLS URI from friend list [${friendList.displayName}]")
+                friendList.rlsAddress = null
+            }
         }
 
         for (account in core.accountList) {

@@ -283,6 +283,8 @@
     <string name="settings_calls_do_not_disturb_title">Do not disturb</string>
     <string name="settings_calls_do_not_disturb_subtitle">Incoming calls are declined and messages arrive silently</string>
     <string name="do_not_disturb_enabled_alert">Do not disturb is on</string>
+    <string name="do_not_disturb_turn_off">Turn off</string>
+    <string name="do_not_disturb_turn_off_accessibility">Turn off Do not disturb</string>
     <string name="settings_calls_vibrate_while_ringing_title">Vibrate while incoming call is ringing</string>
     <string name="settings_calls_auto_record_title">Automatically start recording calls</string>
     <string name="settings_calls_change_ringtone_title">Change ringtone</string>
@@ -291,6 +293,9 @@
     <string name="settings_advanced_calls_rfc_2833_dmtf_title">Use RFC 2833 for DTMFs</string>
     <string name="settings_advanced_calls_sip_info_dmtf_title">Use SIP INFO for DTMFs</string>
     <string name="settings_advanced_calls_proximity_sensor_title">Use proximity sensor to turn OFF the screen when near the ear</string>
+    <string name="settings_advanced_calls_mic_gain_title">Microphone gain</string>
+    <string name="settings_advanced_calls_speaker_gain_title">Speaker gain</string>
+    <string name="settings_advanced_calls_reset_audio_gains">Reset audio gains to defaults</string>
     <string name="settings_conversations_title">Conversations</string>
     <string name="settings_conversations_auto_download_title">Auto-download files</string>
     <string name="settings_conversations_auto_export_media_to_native_gallery_title">Make downloaded media public</string>
@@ -612,8 +617,6 @@
     <string name="conversation_warning_unsafe_bottom_sheet_message">Messages exchanged in this conversation can be intercepted and read by other people than your correspondent, confidentiality is not guaranteed!</string>
     <string name="conversation_warning_disabled_because_not_secured_title">This conversation is not encrypted!</string>
     <string name="conversation_warning_disabled_because_not_secured_subtitle">For your safety, this conversation was disabled.</string>
-    <string name="conversation_warning_superseded_title">This conversation has moved</string>
-    <string name="conversation_warning_superseded_subtitle">New messages with this number continue in another conversation. Tap to open it.</string>
     <string name="conversation_maximum_number_of_attachments_reached">Maximum number of attachments reached!</string>
     <string name="conversation_dialog_set_subject">Set conversation subject</string>
     <string name="conversation_dialog_edit_subject">Edit conversation subject</string>
@@ -1071,7 +1074,7 @@
     <string name="content_description_call_voicemail">Long press to dial voicemail</string>
     <string name="content_description_cancel_files_or_text_pending_sharing">Click to cancel files or text pending sharing</string>
     <string name="content_description_close_drawer_menu">Closes menu</string>
-
+    <string name="contact_editor_saved_as_phone_number_toast">Saved as phone number</string>
     <!-- Copy of private hosts_allowlist_sample in androidx.car.app:app:1.7.0-beta01, as they recommend it -->
     <string-array name="hosts_allowlist_sample_copy" translatable="false">
         <item>fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf,

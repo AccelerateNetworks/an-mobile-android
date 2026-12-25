@@ -1640,9 +1640,7 @@ class NotificationsManager
             .setShortcutId(id)
             .setLocusId(LocusIdCompat(id))
 
-        if (LinphoneUtils.getSupersedingChatPeer(chatRoom) == null) {
-            notificationBuilder.addAction(getReplyMessageAction(notifiable))
-        }
+        notificationBuilder.addAction(getReplyMessageAction(notifiable))
 
         for (person in allPersons) {
             notificationBuilder.addPerson(person)

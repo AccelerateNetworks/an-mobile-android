@@ -304,11 +304,99 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
-                        android:layout_marginBottom="20dp"
                         android:layout_marginEnd="16dp"
                         android:checked="@{viewModel.useProximitySensor}"
                         app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/sip_info_dtmf_switch"
+                        app:layout_constraintTop_toBottomOf="@id/sip_info_dtmf_switch"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/settings_title_style"
+                        android:id="@+id/mic_gain_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginTop="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:text="@string/settings_advanced_calls_mic_gain_title"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/mic_gain_value"
+                        app:layout_constraintTop_toBottomOf="@id/proximity_sensor_switch"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/settings_subtitle_style"
+                        android:id="@+id/mic_gain_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="16dp"
+                        android:text="@{viewModel.micGainLabel, default=`+6 dB`}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintBaseline_toBaselineOf="@id/mic_gain_title"/>
+
+                    <SeekBar
+                        android:id="@+id/mic_gain_slider"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:layout_marginTop="6dp"
+                        android:max="24"
+                        android:progress="@{viewModel.micGainProgress}"
+                        android:contentDescription="@string/settings_advanced_calls_mic_gain_title"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/mic_gain_title"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/settings_title_style"
+                        android:id="@+id/speaker_gain_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginTop="16dp"
+                        android:layout_marginEnd="10dp"
+                        android:text="@string/settings_advanced_calls_speaker_gain_title"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toStartOf="@id/speaker_gain_value"
+                        app:layout_constraintTop_toBottomOf="@id/mic_gain_slider"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/settings_subtitle_style"
+                        android:id="@+id/speaker_gain_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="16dp"
+                        android:text="@{viewModel.playbackGainLabel, default=`0 dB`}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintBaseline_toBaselineOf="@id/speaker_gain_title"/>
+
+                    <SeekBar
+                        android:id="@+id/speaker_gain_slider"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:layout_marginTop="6dp"
+                        android:max="24"
+                        android:progress="@{viewModel.playbackGainProgress}"
+                        android:contentDescription="@string/settings_advanced_calls_speaker_gain_title"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/speaker_gain_title"/>
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/tertiary_button_label_style"
+                        android:id="@+id/reset_audio_gains_button"
+                        android:onClick="@{() -> viewModel.resetAudioGainsToDefaults()}"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="20dp"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
+                        android:text="@string/settings_advanced_calls_reset_audio_gains"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/speaker_gain_slider"
                         app:layout_constraintBottom_toBottomOf="parent"/>
 
                 </androidx.constraintlayout.widget.ConstraintLayout>

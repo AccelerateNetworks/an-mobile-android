@@ -87,7 +87,6 @@ class MessageReactionsModel
         differentReactions.clear()
 
         val allReactionsList = arrayListOf<MessageBottomSheetParticipantModel>()
-        val superseded = LinphoneUtils.getSupersedingChatPeer(chatMessage.chatRoom) != null
         for (reaction in chatMessage.reactions) {
             val body = reaction.body
             val count = reactionsMap.getOrDefault(body, 0)
@@ -100,14 +99,10 @@ class MessageReactionsModel
                     reaction.fromAddress,
                     reaction.body,
                     -1,
-                    isOurOwn && !superseded
+                    isOurOwn
                 ) {
                     if (isOurOwn) {
                         coreContext.postOnCoreThread {
-                            if (LinphoneUtils.getSupersedingChatPeer(chatMessage.chatRoom) != null) {
-                                Log.w("$TAG Not removing our reaction for message [${chatMessage.messageId}], its conversation has been superseded")
-                                return@postOnCoreThread
-                            }
                             Log.i(
                                 "$TAG Removing our own reaction for message [${chatMessage.messageId}]"
                             )

@@ -468,8 +468,13 @@ class ContactNewOrEditViewModel
         }
     }
 
+    @Volatile
+    var movedSipEntryToPhoneNumber: Boolean = false
+        private set
+
     @WorkerThread
     private fun updatePhoneNumbers() {
+        movedSipEntryToPhoneNumber = false
         val toKeep = arrayListOf<FriendPhoneNumber>()
         for (number in phoneNumbers) {
             val data = number.value.value.orEmpty().trim()
@@ -486,6 +491,7 @@ class ContactNewOrEditViewModel
         }
         for (address in sipAddresses) {
             val number = SipAddressInput.phoneNumberIn(address.value.value.orEmpty(), account?.params?.domain) ?: continue
+            movedSipEntryToPhoneNumber = true
             val canonicalNumber = canonical(number)
             val alreadyThere = toKeep.any {
                 canonical(it.phoneNumber.orEmpty()) == canonicalNumber

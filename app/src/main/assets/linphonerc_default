@@ -52,9 +52,12 @@ return_empty_friends=1
 imdn_to_everybody_threshold=1
 
 [ui]
-contacts_filter=sip.linphone.org
+contacts_filter=
 
 [account_creator]
-url=https://subscribe.linphone.org/api/
+url=
+
+[sound]
+mic_gain_db=6
 
 ## End of default rc

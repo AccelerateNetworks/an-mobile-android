@@ -96,10 +96,10 @@ class Compatibility {
             } else if (Version.sdkAboveOrEqual(Version.API33_ANDROID_13_TIRAMISU)) {
                 Api33Compatibility.getAllRequiredPermissionsArray()
             } else {
+                // AN: CAMERA is requested lazily when opening QR scanner or taking a photo (#9 parity)
                 arrayOf(
                     Manifest.permission.READ_CONTACTS,
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.CAMERA
+                    Manifest.permission.RECORD_AUDIO
                 )
             }
             if (!corePreferences.importNativeContacts) {

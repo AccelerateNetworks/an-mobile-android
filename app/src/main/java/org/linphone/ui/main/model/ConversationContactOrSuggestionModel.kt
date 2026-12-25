@@ -47,10 +47,19 @@ class ConversationContactOrSuggestionModel
         ?: if (friend != null) {
             friend.name ?: LinphoneUtils.getDisplayName(address)
         } else {
-            address.username ?: address.domain.orEmpty()
+            address.username?.let { org.linphone.utils.PhoneNumberDisplayFormatter.formatForDisplay(it) }
+                ?: address.domain.orEmpty()
         }
 
     val sipUri = LinphoneUtils.getDisplayAddress(address)
+
+    val formattedSubtitle: String = if (conversationSubject != null) {
+        ""
+    } else {
+        org.linphone.utils.PhoneNumberDisplayFormatter
+            .subtitleUnderName(name, address.asStringUriOnly())
+            .orEmpty()
+    }
 
     val initials = AppUtils.getInitials(conversationSubject ?: name)
 

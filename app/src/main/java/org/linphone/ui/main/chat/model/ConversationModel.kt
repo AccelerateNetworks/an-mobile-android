@@ -93,6 +93,8 @@ class ConversationModel
 
     val avatarModel = MutableLiveData<ContactAvatarModel>()
 
+    val formattedSubtitle = MutableLiveData<String>("")
+
     val isBeingDeleted = MutableLiveData<Boolean>()
 
     private var lastMessage: ChatMessage? = null
@@ -442,6 +444,7 @@ class ConversationModel
         }
 
         if (isGroup) {
+            formattedSubtitle.postValue("")
             if (avatarModel.value == null || avatarModel.value?.contactName != chatRoom.subjectUtf8) {
                 val fakeFriend = coreContext.core.createFriend()
                 fakeFriend.name = chatRoom.subjectUtf8
@@ -452,6 +455,11 @@ class ConversationModel
             }
         } else {
             val model = coreContext.contactsManager.getContactAvatarModelForAddress(address)
+            formattedSubtitle.postValue(
+                org.linphone.utils.PhoneNumberDisplayFormatter
+                    .subtitleUnderName(model.contactName, address.asStringUriOnly())
+                    .orEmpty()
+            )
             val oldModel = avatarModel.value
             if (!model.compare(oldModel)) {
                 avatarModel.postValue(model)

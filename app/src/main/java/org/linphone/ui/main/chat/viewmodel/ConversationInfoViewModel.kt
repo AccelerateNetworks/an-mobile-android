@@ -64,6 +64,8 @@ class ConversationInfoViewModel
 
     val sipUri = MutableLiveData<String>()
 
+    val formattedSubtitle = MutableLiveData<String>("")
+
     val peerSipUri = MutableLiveData<String>()
 
     val showPeerSipUri = MutableLiveData<Boolean>()
@@ -497,12 +499,17 @@ class ConversationInfoViewModel
             Log.w("$TAG Conversation is read only!")
         }
 
-        val firstParticipant = chatRoom.participants.firstOrNull()
-        if (firstParticipant != null) {
-            val address = firstParticipant.address
+        val address = chatRoom.participants.firstOrNull()?.address ?: chatRoom.peerAddress
+        if (!isGroupChatRoom) {
             sipUri.postValue(LinphoneUtils.getDisplayAddress(address))
 
             val friend = coreContext.contactsManager.findContactByAddress(address)
+            val displayName = friend?.name ?: LinphoneUtils.getDisplayName(address)
+            formattedSubtitle.postValue(
+                org.linphone.utils.PhoneNumberDisplayFormatter
+                    .subtitleUnderName(displayName, address.asStringUriOnly())
+                    .orEmpty()
+            )
             if (friend == null) {
                 oneToOneParticipantRefKey.postValue("")
                 friendAvailable.postValue(false)
@@ -510,6 +517,8 @@ class ConversationInfoViewModel
                 oneToOneParticipantRefKey.postValue(friend.refKey)
                 friendAvailable.postValue(coreContext.contactsManager.isContactAvailable(friend))
             }
+        } else {
+            formattedSubtitle.postValue("")
         }
 
         ephemeralLifetime.postValue(

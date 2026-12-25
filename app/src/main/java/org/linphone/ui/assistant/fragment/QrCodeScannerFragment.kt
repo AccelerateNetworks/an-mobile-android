@@ -58,10 +58,20 @@ class QrCodeScannerFragment : GenericFragment() {
     ) { isGranted ->
         if (isGranted) {
             Log.i("$TAG CAMERA permission has been granted")
+            viewModel.setBackCamera()
             enableQrCodeVideoScanner()
         } else {
-            Log.e("$TAG CAMERA permission has been denied, leaving this fragment")
-            goBack()
+            val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
+                requireActivity(),
+                Manifest.permission.CAMERA
+            )
+            if (!canAskAgain) {
+                Log.w("$TAG CAMERA permission permanently denied, opening Android app settings")
+                (requireActivity() as GenericActivity).goToAndroidPermissionSettings()
+            } else {
+                Log.e("$TAG CAMERA permission has been denied, leaving this fragment")
+                goBack()
+            }
         }
     }
 
@@ -117,13 +127,10 @@ class QrCodeScannerFragment : GenericFragment() {
         }
 
         if (!isCameraPermissionGranted()) {
-            if (ActivityCompat.shouldShowRequestPermissionRationale(requireActivity(), Manifest.permission.CAMERA)) {
-                Log.w("$TAG CAMERA permission wasn't granted yet, asking for it now")
-                requestPermissionLauncher.launch(Manifest.permission.CAMERA)
-            } else {
-                Log.i("$TAG Permission request for CAMERA will be automatically denied, go to android app settings instead")
-                (requireActivity() as GenericActivity).goToAndroidPermissionSettings()
-            }
+            // AN: CAMERA is no longer requested during onboarding (#9 parity), so always ask via
+            // the runtime launcher first; permanently-denied responses route to app settings in the callback.
+            Log.w("$TAG CAMERA permission wasn't granted yet, requesting it now")
+            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 

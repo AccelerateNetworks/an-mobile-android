@@ -349,8 +349,9 @@ class ContactsListViewModel
         val list = arrayListOf<ContactAvatarModel>()
         val collator = Collator.getInstance(Locale.getDefault())
         val hideEmptyContacts = corePreferences.hideContactsWithoutPhoneNumberOrSipAddress
+        val dedupedResults = coreContext.contactsManager.deduplicateSearchResults(results)
 
-        for (result in results) {
+        for (result in dedupedResults) {
             val friend = result.friend
             if (friend != null) {
                 if (hideEmptyContacts && friend.addresses.isEmpty() && friend.phoneNumbers.isEmpty()) {

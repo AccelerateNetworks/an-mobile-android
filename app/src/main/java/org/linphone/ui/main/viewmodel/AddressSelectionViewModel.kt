@@ -322,7 +322,9 @@ abstract class AddressSelectionViewModel
         val domain = corePreferences.contactsFilter
         // Make a quick synchronous search for favorites (in case of total results exceed magic search limit to prevent missing ones)
         // TODO FIXME: to improve like it's done in ContactsListViewModel but will require UI changes
-        val favorites = favouritesMagicSearch.getContactsList(currentFilter, domain, MagicSearch.Source.FavoriteFriends.toInt(), MagicSearch.Aggregation.Friend)
+        val favorites = coreContext.contactsManager.deduplicateSearchResults(
+            favouritesMagicSearch.getContactsList(currentFilter, domain, MagicSearch.Source.FavoriteFriends.toInt(), MagicSearch.Aggregation.Friend)
+        )
         for (result in favorites) {
             val address = result.address
             val friend = result.friend ?: continue
@@ -353,7 +355,8 @@ abstract class AddressSelectionViewModel
         val suggestionsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val requestList = arrayListOf<ConversationContactOrSuggestionModel>()
 
-        for (result in results) {
+        val dedupedResults = coreContext.contactsManager.deduplicateSearchResults(results)
+        for (result in dedupedResults) {
             val address = result.address
             val friend = result.friend
             if (friend != null) {
@@ -439,8 +442,6 @@ abstract class AddressSelectionViewModel
             // Do not list conversations in which we can't send a message
             val isBasic = chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())
             if (chatRoom.isReadOnly || (!isBasic && chatRoom.participants.isEmpty())) continue
-            // Nor in a conversation that has moved to the other scheme
-            if (LinphoneUtils.getSupersedingChatPeer(chatRoom) != null) continue
 
             val isOneToOne = chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
             val conversationId = LinphoneUtils.getConversationId(chatRoom)

@@ -35,6 +35,7 @@ import org.linphone.core.Account
 import org.linphone.core.Call
 import org.linphone.core.ChatMessage
 import org.linphone.core.ChatRoom
+import org.linphone.core.ConfiguringState
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.GlobalState
@@ -55,12 +56,12 @@ class MainViewModel
         private const val TAG = "[Main ViewModel]"
 
         const val NONE = 0
-        const val DO_NOT_DISTURB_ENABLED = 3
         const val MWI_MESSAGES_WAITING = 4
         const val NON_DEFAULT_ACCOUNT_NOTIFICATIONS = 5
         const val NON_DEFAULT_ACCOUNT_NOT_CONNECTED = 10
         const val FULL_SCREEN_INTENTS_PERMISSION_NOT_GRANTED = 14
         const val SEND_NOTIFICATIONS_PERMISSION_NOT_GRANTED = 15
+        const val DO_NOT_DISTURB_ENABLED = 17
         const val DEFAULT_ACCOUNT_DISABLED = 18
         const val NETWORK_NOT_REACHABLE = 19
     }
@@ -70,6 +71,8 @@ class MainViewModel
     val maxAlertLevel = MutableLiveData<Int>()
 
     val alertLabel = MutableLiveData<String>()
+
+    val isDoNotDisturbAlert = MutableLiveData<Boolean>(false)
 
     val alertIcon = MutableLiveData<Int>()
 
@@ -360,6 +363,13 @@ class MainViewModel
         }
 
         @WorkerThread
+        override fun onConfiguringStatus(core: Core, status: ConfiguringState?, message: String?) {
+            if (status == ConfiguringState.Successful) {
+                syncDoNotDisturbAlertOnCoreThread()
+            }
+        }
+
+        @WorkerThread
         override fun onMessageWaitingIndicationChanged(
             core: Core,
             event: org.linphone.core.Event,
@@ -450,13 +460,31 @@ class MainViewModel
     @UiThread
     fun updateDoNotDisturbAlert() {
         coreContext.postOnCoreThread {
-            val shown = alertsList.any { it.first == DO_NOT_DISTURB_ENABLED }
-            if (corePreferences.doNotDisturb && !shown) {
-                val label = AppUtils.getString(R.string.do_not_disturb_enabled_alert)
-                addAlert(DO_NOT_DISTURB_ENABLED, label)
-            } else if (!corePreferences.doNotDisturb && shown) {
-                removeAlert(DO_NOT_DISTURB_ENABLED)
+            syncDoNotDisturbAlertOnCoreThread()
+        }
+    }
+
+    @WorkerThread
+    private fun syncDoNotDisturbAlertOnCoreThread() {
+        val shown = alertsList.any { it.first == DO_NOT_DISTURB_ENABLED }
+        if (corePreferences.doNotDisturb && !shown) {
+            val label = AppUtils.getString(R.string.do_not_disturb_enabled_alert)
+            addAlert(DO_NOT_DISTURB_ENABLED, label)
+        } else if (!corePreferences.doNotDisturb && shown) {
+            removeAlert(DO_NOT_DISTURB_ENABLED)
+        }
+    }
+
+    /** Turns Do Not Disturb off directly from the main-screen banner (Dec 10 decision 3.4). */
+    @UiThread
+    fun disableDoNotDisturb() {
+        isDoNotDisturbAlert.value = false
+        coreContext.postOnCoreThread {
+            if (corePreferences.doNotDisturb) {
+                corePreferences.doNotDisturb = false
+                Log.i("$TAG Do not disturb turned off from main-screen banner")
             }
+            removeAlert(DO_NOT_DISTURB_ENABLED)
         }
     }
 
@@ -681,11 +709,13 @@ class MainViewModel
             Log.i("$TAG No alert to display")
             showAlert.postValue(false)
             maxAlertLevel.postValue(NONE)
+            isDoNotDisturbAlert.postValue(false)
         } else {
             val type = maxedPriorityAlert.first
             val label = maxedPriorityAlert.second
             Log.i("$TAG Max priority alert right now is [$type]")
             maxAlertLevel.postValue(type)
+            isDoNotDisturbAlert.postValue(type == DO_NOT_DISTURB_ENABLED)
             val icon = when (type) {
                 DEFAULT_ACCOUNT_DISABLED -> {
                     R.drawable.warning_circle

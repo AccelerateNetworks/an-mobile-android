@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+        <import type="android.view.View" />
+        <variable
+            name="model"
+            type="org.linphone.ui.main.voicemail.model.VoicemailModel" />
+        <variable
+            name="onPlayClickListener"
+            type="View.OnClickListener" />
+        <variable
+            name="onExpandClickListener"
+            type="View.OnClickListener" />
+        <variable
+            name="onMenuClickListener"
+            type="View.OnClickListener" />
+    </data>
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardview"
+            android:onClick="@{onExpandClickListener}"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:layout_marginBottom="8dp"
+            android:layout_marginStart="5dp"
+            android:layout_marginEnd="5dp"
+            android:paddingBottom="10dp"
+            android:background="@drawable/primary_cell_r10_background"
+            android:elevation="5dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toBottomOf="parent">
+
+            <ImageView
+                android:id="@+id/unread"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginStart="10dp"
+                android:src="@drawable/shape_circle_primary_background"
+                android:contentDescription="@string/voicemail_unread"
+                android:visibility="@{model.isRead ? View.INVISIBLE : View.VISIBLE}"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="@id/title"
+                app:layout_constraintBottom_toBottomOf="@id/title" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style_700"
+                android:id="@+id/title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="5dp"
+                android:text="@{model.displayName, default=`John Doe`}"
+                android:textSize="14sp"
+                android:textColor="?attr/color_main2_800"
+                android:maxLines="1"
+                android:ellipsize="end"
+                app:layout_constraintStart_toEndOf="@id/unread"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/play"/>
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:id="@+id/details"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@{model.details, default=`+12065550100 · 5 min. ago · 0:28`}"
+                android:textSize="12sp"
+                android:textColor="?attr/color_main2_500"
+                android:maxLines="1"
+                android:ellipsize="end"
+                app:layout_constraintStart_toStartOf="@id/title"
+                app:layout_constraintTop_toBottomOf="@id/title"
+                app:layout_constraintEnd_toEndOf="@id/title"/>
+
+            <ImageView
+                android:id="@+id/play"
+                android:onClick="@{onPlayClickListener}"
+                android:layout_width="@dimen/big_icon_size"
+                android:layout_height="@dimen/big_icon_size"
+                android:padding="12dp"
+                android:src="@{model.isPlaying ? @drawable/pause_fill : @drawable/play_fill, default=@drawable/play_fill}"
+                android:contentDescription="@string/voicemail_play"
+                android:visibility="@{model.isLoading ? View.INVISIBLE : View.VISIBLE}"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/menu"
+                app:tint="?attr/color_main1_500" />
+
+            <com.google.android.material.progressindicator.CircularProgressIndicator
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:indeterminate="true"
+                android:visibility="@{model.isLoading ? View.VISIBLE : View.GONE, default=gone}"
+                app:indicatorSize="24dp"
+                app:indicatorColor="?attr/color_main1_500"
+                app:layout_constraintTop_toTopOf="@id/play"
+                app:layout_constraintBottom_toBottomOf="@id/play"
+                app:layout_constraintStart_toStartOf="@id/play"
+                app:layout_constraintEnd_toEndOf="@id/play" />
+
+            <ImageView
+                android:id="@+id/menu"
+                android:onClick="@{onMenuClickListener}"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/big_icon_size"
+                android:paddingStart="4dp"
+                android:paddingEnd="10dp"
+                android:src="@drawable/dots_three_vertical"
+                android:contentDescription="@string/voicemail_actions"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:tint="?attr/color_main2_500" />
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/progress"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:max="1000"
+                android:progress="@{model.progress}"
+                android:visibility="@{model.expanded ? View.VISIBLE : View.GONE, default=gone}"
+                app:indicatorColor="?attr/color_main1_500"
+                app:trackColor="?attr/color_main2_200"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/details" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:id="@+id/transcription"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:text="@{model.transcription, default=`Hi, this is a test voicemail transcription.`}"
+                android:textSize="13sp"
+                android:textColor="?attr/color_main2_700"
+                android:textIsSelectable="@{model.expanded}"
+                android:maxLines="@{model.expanded ? 100 : 2}"
+                android:ellipsize="end"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/progress" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</layout>

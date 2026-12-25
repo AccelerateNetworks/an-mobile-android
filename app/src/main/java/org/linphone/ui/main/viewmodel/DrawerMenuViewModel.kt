@@ -32,6 +32,7 @@ import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.model.AccountModel
 import org.linphone.ui.main.model.ShortcutModel
+import org.linphone.ui.main.voicemail.VoicemailApi
 import org.linphone.utils.Event
 
 class DrawerMenuViewModel
@@ -46,6 +47,8 @@ class DrawerMenuViewModel
     val hideAddAccount = MutableLiveData<Boolean>()
 
     val hideRecordings = MutableLiveData<Boolean>()
+
+    val hideVoicemail = MutableLiveData<Boolean>()
 
     val hideSettings = MutableLiveData<Boolean>()
 
@@ -115,6 +118,7 @@ class DrawerMenuViewModel
                 Log.i("$TAG Global state is [${core.globalState}], reload accounts & shortcuts")
                 computeAccountsList()
                 computeShortcuts()
+                hideVoicemail.postValue(!VoicemailApi.isConfigured(core.config))
             }
         }
     }
@@ -124,6 +128,7 @@ class DrawerMenuViewModel
             core.addListener(coreListener)
 
             hideRecordings.postValue(corePreferences.disableCallRecordings)
+            hideVoicemail.postValue(!VoicemailApi.isConfigured(core.config))
             hideSettings.postValue(corePreferences.hideSettings)
 
             checkIfKeepAliveServiceIsEnabled()

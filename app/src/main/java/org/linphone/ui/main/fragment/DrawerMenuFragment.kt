@@ -84,6 +84,12 @@ class DrawerMenuFragment : GenericMainFragment() {
             (requireActivity() as MainActivity).closeDrawerMenu()
         }
 
+        binding.setVoicemailClickListener {
+            val navController = (requireActivity() as MainActivity).findNavController()
+            navController.navigate(R.id.action_global_voicemailListFragment)
+            (requireActivity() as MainActivity).closeDrawerMenu()
+        }
+
         binding.setHelpClickedListener {
             val navController = (requireActivity() as MainActivity).findNavController()
             navController.navigate(R.id.action_global_helpFragment)

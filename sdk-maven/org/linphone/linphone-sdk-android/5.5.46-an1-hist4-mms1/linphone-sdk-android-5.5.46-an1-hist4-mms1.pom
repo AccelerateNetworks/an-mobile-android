@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.linphone</groupId>
   <artifactId>linphone-sdk-android</artifactId>
-  <version>5.5.46-an1-hist4</version>
+  <version>5.5.46-an1-hist4-mms1</version>
   <packaging>aar</packaging>
   <name>Linphone</name>
   <description>Instant messaging and voice/video over IP (VoIP) library</description>

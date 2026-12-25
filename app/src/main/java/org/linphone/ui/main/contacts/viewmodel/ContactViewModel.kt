@@ -47,6 +47,7 @@ import org.linphone.ui.main.contacts.model.ContactDeviceModel
 import org.linphone.ui.main.contacts.model.ContactNumberOrAddressClickListener
 import org.linphone.ui.main.contacts.model.ContactNumberOrAddressModel
 import org.linphone.utils.AppUtils
+import org.linphone.utils.ChatRoomCreationGuard
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
@@ -218,8 +219,9 @@ class ContactViewModel
                     existingConversationId.postValue(conversationId)
                 }
                 goToConversationEvent.postValue(Event(conversationId))
-            } else if (state == ChatRoom.State.CreationFailed) {
-                Log.e("$TAG Conversation [$id] creation has failed!")
+            } else if (ChatRoomCreationGuard.isFailed(state)) {
+                // CreationFailed, or Deleted straight from CreationPending when the server refuses the room
+                Log.e("$TAG Conversation [$id] creation has failed (state [$state])!")
                 chatRoom.removeListener(this)
                 operationInProgress.postValue(false)
                 showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
@@ -575,6 +577,10 @@ class ContactViewModel
                         } else {
                             Log.i("$TAG Conversation isn't in Created state yet, wait for it")
                             chatRoom.addListener(chatRoomListener)
+                            ChatRoomCreationGuard.giveUpLater(chatRoom, chatRoomListener) {
+                                operationInProgress.postValue(false)
+                                showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
+                            }
                         }
                     } else {
                         val id = LinphoneUtils.getConversationId(chatRoom)

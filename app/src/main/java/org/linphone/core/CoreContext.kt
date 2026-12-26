@@ -59,6 +59,7 @@ import org.linphone.utils.AbandonedChatRooms
 import org.linphone.utils.ActivityMonitor
 import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioUtils
+import org.linphone.utils.ConfigChanges
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
@@ -76,6 +77,9 @@ class CoreContext
         // Leaves of an abandoned conversation tried per run of the app, each time its account registers (a server
         // that refuses the leave doesn't get one at every reconnection)
         private const val MAX_LEAVE_ATTEMPTS = 3
+
+        // Written by the SDK itself while it starts, whatever the provisioning fetch brought
+        private val CONFIG_KEYS_WRITTEN_AT_START = setOf("sip/linphone_specs")
     }
 
     lateinit var core: Core
@@ -230,6 +234,7 @@ class CoreContext
     private val lastRegistrationStates = HashMap<String, RegistrationState?>()
     private val hadRegistration = HashSet<String>()
     private val leaveAttempts = HashMap<String, Int>()
+    private var configBeforeProvisioning: String? = null
 
     private val coreListener = object : CoreListenerStub() {
         @WorkerThread
@@ -333,6 +338,8 @@ class CoreContext
             }
             // Read before a rollback replaces it, the failure toast depends on it
             val provisioningUri = core.provisioningUri
+            // Armed only when a link, QR code or typed URL was applied (setRemoteProvisioningUri)
+            val userApplied = corePreferences.provisioningRollbackPending
             if (corePreferences.provisioningRollbackPending) {
                 when (status) {
                     ConfiguringState.Failed -> {
@@ -398,14 +405,28 @@ class CoreContext
 
                 provisioningAppliedEvent.postValue(Event(true))
                 corePreferences.firstLaunch = false
-                showGreenToastEvent.postValue(
-                    Event(
-                        Pair(
-                            org.linphone.R.string.remote_provisioning_config_applied_toast,
-                            org.linphone.R.drawable.smiley
+                // The provisioning URI is fetched again at every start: say so only when the user applied one or
+                // when the fetched config changed something, not on a routine start
+                val before = configBeforeProvisioning
+                configBeforeProvisioning = null
+                val changed = before?.let {
+                    ConfigChanges.changedKeys(it, core.config.dump()).filter { key -> key !in CONFIG_KEYS_WRITTEN_AT_START }
+                }
+                if (userApplied || changed == null || changed.isNotEmpty()) {
+                    Log.i(
+                        "$TAG Remote provisioning applied (asked by the user [$userApplied], changed ${changed?.let { "[${it.size}] key(s): ${it.take(20)}" } ?: "unknown"}), telling the user"
+                    )
+                    showGreenToastEvent.postValue(
+                        Event(
+                            Pair(
+                                org.linphone.R.string.remote_provisioning_config_applied_toast,
+                                org.linphone.R.drawable.smiley
+                            )
                         )
                     )
-                )
+                } else {
+                    Log.i("$TAG Remote provisioning applied, nothing changed, no toast")
+                }
             } else if (status == ConfiguringState.Failed) {
                 showRedToastEvent.postValue(
                     Event(
@@ -1002,6 +1023,7 @@ class CoreContext
         core.config.setBool("misc", "fetch_contacts_vcard_list_at_startup", false)
         contactsManager.takeOverPresenceSwitch(core)
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
+        snapshotConfigForProvisioning()
         core.start()
         networkMonitor?.start()
     }
@@ -1577,11 +1599,18 @@ class CoreContext
         restartCoreForProvisioning()
     }
 
+    /** The config before a remote provisioning fetch, to tell whether the fetch changed anything. */
+    @WorkerThread
+    private fun snapshotConfigForProvisioning() {
+        configBeforeProvisioning = if (core.provisioningUri.isNullOrEmpty()) null else core.config.dump()
+    }
+
     @WorkerThread
     private fun restartCoreForProvisioning() {
         provisioningRestartPending = false
         Log.i("$TAG Restarting Core to fetch remote provisioning")
         core.stop()
+        snapshotConfigForProvisioning()
         core.start()
     }
 

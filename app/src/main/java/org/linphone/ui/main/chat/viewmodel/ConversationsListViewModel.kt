@@ -44,6 +44,7 @@ import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.ui.main.model.ConversationContactOrSuggestionModel
 import org.linphone.ui.main.viewmodel.AbstractMainViewModel
 import org.linphone.utils.ChatRoomCreationGuard
+import org.linphone.utils.CoreThreadBatches
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 import java.text.Collator
@@ -54,6 +55,9 @@ class ConversationsListViewModel
     constructor() : AbstractMainViewModel() {
     companion object {
         private const val TAG = "[Conversations List ViewModel]"
+
+        // conversations shown before the rest of the list is built: a screen and a half
+        private const val FIRST_PAGE = 15
     }
 
     val conversations = MutableLiveData<ArrayList<ConversationModelWrapper>>()
@@ -65,6 +69,12 @@ class ConversationsListViewModel
     }
 
     private val tempConversationsList = ArrayList<ConversationModelWrapper>()
+
+    // core thread only: the list being built in steps (CoreThreadBatches), null when none is; changes that come in
+    // meanwhile are applied once it is done
+    private var buildGeneration = 0
+    private var building: List<ConversationModelWrapper>? = null
+    private var changedWhileBuilding = false
 
     private val magicSearch = coreContext.core.createMagicSearch()
 
@@ -166,7 +176,7 @@ class ConversationsListViewModel
         @WorkerThread
         override fun onContactsLoaded() {
             Log.i("$TAG Contacts have been (re)loaded, updating list")
-            for (model in conversations.value.orEmpty()) {
+            for (model in building ?: conversations.value.orEmpty()) {
                 if (model.isConversation) {
                     model.conversationModel?.computeParticipants()
                     model.conversationModel?.updateLastMessage()
@@ -196,6 +206,7 @@ class ConversationsListViewModel
         super.onCleared()
 
         coreContext.postOnCoreThread { core ->
+            buildGeneration++ // stops a build in progress, which destroys what it made
             conversations.value.orEmpty().forEach(ConversationModelWrapper::destroy)
             coreContext.contactsManager.removeListener(contactsListener)
             core.removeListener(coreListener)
@@ -213,6 +224,14 @@ class ConversationsListViewModel
 
     @WorkerThread
     private fun computeChatRoomsList(filter: String) {
+        val generation = ++buildGeneration
+        changedWhileBuilding = false
+        if (filter.isEmpty()) {
+            buildChatRoomsList(generation)
+            return
+        }
+        building = null
+
         conversations.value.orEmpty().forEach(ConversationModelWrapper::destroy)
 
         if (conversations.value.orEmpty().isEmpty()) {
@@ -251,8 +270,62 @@ class ConversationsListViewModel
         }
     }
 
+    /**
+     * The unfiltered list, built a few models at a time (each one reads the last message and the participants from
+     * the SDK, 2 to 3 s for 450 conversations on the core thread at once). A first page is shown right away when
+     * the screen has nothing yet; otherwise the current list stays until the new one is complete.
+     */
+    @WorkerThread
+    private fun buildChatRoomsList(generation: Int) {
+        val previous = conversations.value.orEmpty()
+        if (previous.isEmpty()) fetchInProgress.postValue(true)
+        val chatRooms = LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList()
+        val built = ArrayList<ConversationModelWrapper>()
+        building = built
+        CoreThreadBatches.run(
+            chatRooms,
+            FIRST_PAGE,
+            isCurrent = { generation == buildGeneration },
+            build = { chatRoom -> ConversationModelWrapper(ConversationModel(chatRoom)).also { built.add(it) } },
+            onFirstPage = if (previous.isEmpty()) { page -> conversations.postValue(ArrayList(page)) } else null,
+            onDone = { list, stats ->
+                building = null
+                previous.forEach(ConversationModelWrapper::destroy)
+                Log.i("$TAG Conversations list built: [${stats.items}] in [${stats.elapsedMs}] ms, [${stats.steps}] step(s)")
+                conversations.postValue(ArrayList(list))
+                if (changedWhileBuilding) {
+                    changedWhileBuilding = false
+                    applyChangesAfterBuild(list)
+                }
+            },
+            onCancelled = { list ->
+                if (building === built) building = null
+                list.forEach(ConversationModelWrapper::destroy)
+            }
+        )
+    }
+
+    /** Conversations created, deleted or updated while the list was being built: the models built are kept. */
+    @WorkerThread
+    private fun applyChangesAfterBuild(list: List<ConversationModelWrapper>) {
+        val byId = HashMap<String, ConversationModelWrapper>()
+        for (model in list) model.conversationModel?.let { byId[it.id] = model }
+        val newList = arrayListOf<ConversationModelWrapper>()
+        for (chatRoom in LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty()) {
+            val id = LinphoneUtils.getConversationId(chatRoom)
+            newList.add(byId.remove(id) ?: ConversationModelWrapper(ConversationModel(chatRoom)))
+        }
+        byId.values.forEach(ConversationModelWrapper::destroy)
+        Log.i("$TAG Conversations changed while the list was built, now [${newList.size}]")
+        conversations.postValue(newList)
+    }
+
     @WorkerThread
     private fun addChatRoom(chatRoom: ChatRoom) {
+        if (building != null) {
+            changedWhileBuilding = true
+            return
+        }
         val identifier = chatRoom.identifier
         val chatRoomAccount = chatRoom.account
         val defaultAccount = LinphoneUtils.getDefaultAccount()
@@ -305,6 +378,11 @@ class ConversationsListViewModel
 
     @WorkerThread
     private fun removeChatRoom(chatRoom: ChatRoom) {
+        if (building != null) {
+            changedWhileBuilding = true
+            showGreenToast(R.string.conversation_deleted_toast, R.drawable.chat_teardrop_text)
+            return
+        }
         val currentList = conversations.value.orEmpty()
         val identifier = chatRoom.identifier
         val found = currentList.find {
@@ -330,6 +408,10 @@ class ConversationsListViewModel
     private fun reorderChatRooms() {
         if (currentFilter.isNotEmpty()) {
             Log.w("$TAG List filter isn't empty, do not re-order list")
+            return
+        }
+        if (building != null) {
+            changedWhileBuilding = true
             return
         }
 

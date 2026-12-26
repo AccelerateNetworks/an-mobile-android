@@ -29,6 +29,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.ViewTreeObserver
 import android.view.WindowManager
@@ -198,9 +199,13 @@ class MainActivity : GenericActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        // Everything below needs the Core object, created on the Core thread in about 0.25 s on a slow phone
+        // when the process was just started: polled finely, so the screen waits no longer than that
+        val coreWaitStarted = SystemClock.elapsedRealtime()
         while (!coreContext.isReady()) {
-            Thread.sleep(50)
+            Thread.sleep(5)
         }
+        Log.i("$TAG Waited [${SystemClock.elapsedRealtime() - coreWaitStarted}] ms for the Core to be created")
 
         viewModel = run {
             ViewModelProvider(this)[MainViewModel::class.java]

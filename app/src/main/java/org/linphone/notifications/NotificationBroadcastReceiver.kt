@@ -24,6 +24,9 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.AudioDevice
 import org.linphone.core.tools.Log
@@ -40,11 +43,30 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
         val action = intent.action
         Log.i("$TAG Got notification broadcast for ID [$notificationId] with action [$action]")
 
-        // Wait for coreContext to be ready to handle intent
-        while (!coreContext.isReady()) {
-            Thread.sleep(50)
+        // Wait for coreContext to be ready to handle intent, off the main thread: a reply or hang-up tapped while
+        // the app process starts used to freeze the UI for as long as the Core took to be created
+        if (!coreContext.isReady()) {
+            val pending = goAsync()
+            val started = SystemClock.elapsedRealtime()
+            Thread({
+                while (!coreContext.isReady()) {
+                    Thread.sleep(50)
+                }
+                Handler(Looper.getMainLooper()).post {
+                    Log.i("$TAG Core ready after [${SystemClock.elapsedRealtime() - started}] ms, handling [$action]")
+                    try {
+                        handle(context, intent, notificationId, action)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }, "Notification action").start()
+            return
         }
+        handle(context, intent, notificationId, action)
+    }
 
+    private fun handle(context: Context, intent: Intent, notificationId: Int, action: String?) {
         if (
             action == NotificationsManager.INTENT_HANGUP_CALL_NOTIF_ACTION ||
             action == NotificationsManager.INTENT_TOGGLE_SPEAKER_CALL_NOTIF_ACTION

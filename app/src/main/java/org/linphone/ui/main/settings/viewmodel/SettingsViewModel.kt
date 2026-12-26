@@ -394,7 +394,7 @@ class SettingsViewModel
             sortContactsBy.postValue(if (corePreferences.sortContactsByFirstName) 0 else 1)
             editNativeContactsInLinphone.postValue(corePreferences.editNativeContactsInLinphone)
             hideEmptyContacts.postValue(corePreferences.hideContactsWithoutPhoneNumberOrSipAddress)
-            presenceSubscribe.postValue(core.isFriendListSubscriptionEnabled)
+            presenceSubscribe.postValue(corePreferences.presenceSubscriptions)
 
             showPastMeetings.postValue(corePreferences.showPastMeetings)
             defaultLayout.postValue(core.defaultConferenceLayout.toInt())
@@ -764,7 +764,9 @@ class SettingsViewModel
     fun togglePresenceSubscribe() {
         val newValue = presenceSubscribe.value == false
         coreContext.postOnCoreThread { core ->
-            core.isFriendListSubscriptionEnabled = newValue
+            // not core.isFriendListSubscriptionEnabled: the app keeps the SDK's switch off (see ContactsManager)
+            corePreferences.presenceSubscriptions = newValue
+            coreContext.contactsManager.applyPresenceSubscriptions(core, "presence switch changed")
             presenceSubscribe.postValue(newValue)
         }
     }

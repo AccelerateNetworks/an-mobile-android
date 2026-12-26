@@ -26,6 +26,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import androidx.annotation.WorkerThread
+import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.tools.Log
 
 /**
@@ -251,5 +252,7 @@ class NetworkReachabilityMonitor(
         )
         reportedReachable = reachable
         core.isNetworkReachable = reachable
+        // the SDK drops every presence subscription when told the network is gone, without sending anything
+        if (!reachable) coreContext.contactsManager.onConnectionLost()
     }
 }

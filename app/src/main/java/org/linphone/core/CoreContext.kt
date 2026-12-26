@@ -301,6 +301,8 @@ class CoreContext
 
             if (state == GlobalState.On) {
                 registerAgainAfterProvisioning(core)
+                // provisioning may have turned the SDK's presence switch on again
+                contactsManager.takeOverPresenceSwitch(core)
                 // Wait for GlobalState.ON as some settings modification won't be saved
                 // in RC file if Core isn't ON
                 onCoreStarted()
@@ -654,6 +656,14 @@ class CoreContext
         ) {
             val key = account.params.identityAddress?.asStringUriOnly().orEmpty()
             val previous = lastRegistrationStates.put(key, state)
+            val isDefault = account == core.defaultAccount
+            if (isDefault && state != RegistrationState.Ok && state != RegistrationState.Refreshing &&
+                (previous == RegistrationState.Ok || previous == RegistrationState.Refreshing)
+            ) {
+                // The SDK stops the presence subscriptions and sends them all again at the next Ok, right after this
+                // callback: hold the directory's back so they go out a few at a time instead
+                contactsManager.onConnectionLost()
+            }
             if (state == RegistrationState.Ok) {
                 // Registered again after the connection was lost (proxy restart, network change): the server may
                 // still send presence on the old subscriptions, which the SDK refuses, so busy lamps would stay
@@ -661,15 +671,9 @@ class CoreContext
                 if (key in hadRegistration &&
                     (previous == RegistrationState.Failed || previous == RegistrationState.Progress)
                 ) {
-                    for (friendList in core.friendsLists) {
-                        if (friendList.isSubscriptionsEnabled) {
-                            Log.i(
-                                "$TAG Registered again after a lost connection, refreshing friend list [${friendList.displayName}] subscriptions"
-                            )
-                            friendList.isSubscriptionsEnabled = false
-                            friendList.isSubscriptionsEnabled = true
-                        }
-                    }
+                    contactsManager.restartPresenceSubscriptions(core, "Registered again after a lost connection")
+                } else if (isDefault && previous != RegistrationState.Ok) {
+                    contactsManager.onDefaultAccountRegistered()
                 }
                 hadRegistration.add(key)
                 historySync.autoSync(core)
@@ -980,6 +984,7 @@ class CoreContext
         // The directory list is checked off the core thread once the Core is On and synced only when it changed
         // (ContactsManager.syncDirectoryIfChanged): the SDK's own download at start parses every vCard each time
         core.config.setBool("misc", "fetch_contacts_vcard_list_at_startup", false)
+        contactsManager.takeOverPresenceSwitch(core)
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         core.start()
         networkMonitor?.start()
@@ -1276,10 +1281,17 @@ class CoreContext
                 startKeepAliveService()
             }
 
+            directoryPresencePauseGeneration++
             contactsManager.setDirectoryPresenceActive(true)
             historySync.autoSync(core)
         }
     }
+
+    // Directory presence (busy lamps) pauses only after this long in the background, so a quick look at another
+    // app does not unsubscribe and subscribe every watched extension again. Well under the SUBSCRIBE expiry
+    // (sip/subscribe_expires, 600 s by default), so no refresh is due while it waits.
+    private val directoryPresenceBackgroundGraceMs = 60_000L
+    private var directoryPresencePauseGeneration = 0
 
     @UiThread
     fun onBackground() {
@@ -1293,7 +1305,13 @@ class CoreContext
                 core.consolidatedPresence = ConsolidatedPresence.Offline
             }
 
-            contactsManager.setDirectoryPresenceActive(false)
+            val generation = ++directoryPresencePauseGeneration
+            postOnCoreThreadDelayed({
+                if (generation == directoryPresencePauseGeneration) {
+                    Log.i("$TAG App in the background for ${directoryPresenceBackgroundGraceMs / 1000} s, pausing directory presence")
+                    contactsManager.setDirectoryPresenceActive(false)
+                }
+            }, directoryPresenceBackgroundGraceMs)
         }
     }
 

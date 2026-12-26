@@ -129,6 +129,15 @@ class CorePreferences
             config.setBool("app", "read_and_agree_terms_and_privacy", value)
         }
 
+    // The user's presence switch (Settings > Contacts); the SDK's own [net] friendlist_subscription_enabled stays off,
+    // see ContactsManager.takeOverPresenceSwitch
+    @get:AnyThread @set:WorkerThread
+    var presenceSubscriptions: Boolean
+        get() = config.getBool("app", "presence_subscriptions", true)
+        set(value) {
+            config.setBool("app", "presence_subscriptions", value)
+        }
+
     @get:AnyThread @set:WorkerThread
     var publishPresence: Boolean
         get() = config.getBool("app", "publish_presence", true)

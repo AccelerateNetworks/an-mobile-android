@@ -53,6 +53,7 @@ import org.linphone.core.FriendListListenerStub
 import org.linphone.core.GlobalState
 import org.linphone.core.MagicSearch
 import org.linphone.core.MagicSearchListenerStub
+import org.linphone.core.RegistrationState
 import org.linphone.core.SecurityLevel
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.MainActivity
@@ -310,6 +311,11 @@ class ContactsManager
             Log.i("$TAG Friend list [${withoutQuery(friendList.displayName)}] removed")
             invalidatePhoneNumberIndex()
             friendList.removeListener(friendListListener)
+        }
+
+        @WorkerThread
+        override fun onNetworkReachable(core: Core, reachable: Boolean) {
+            if (!reachable) onConnectionLost()
         }
 
         @WorkerThread
@@ -745,6 +751,9 @@ class ContactsManager
             }
         }
 
+        // lists start with their subscriptions off (the SDK's switch is off): turn the non-directory ones on as the
+        // SDK did; the directory one goes on a few at a time once its friends are known (enableDirectoryPresence...)
+        applyPresenceSubscriptions(core, "Core started")
         syncDirectoryIfChanged(core)
     }
 
@@ -790,6 +799,10 @@ class ContactsManager
     // NOTIFYs are in-dialog requests, so Flexisip never turns them into push notifications.
     @Volatile
     private var directoryPresenceActive = true
+
+    // Foreground (or less than a minute in the background) and the user's presence switch on
+    private val presenceWanted: Boolean
+        get() = directoryPresenceActive && corePreferences.presenceSubscriptions
 
     // Favourites on directory entries are kept by SIP URI in [app] directory_favourites, because every directory
     // sync clears the list and imports new Friend objects (the starred flag would be lost).
@@ -859,28 +872,123 @@ class ContactsManager
                 }
             }
         }
-        var changed = false
-        var watched = 0
+        val watchedFriends = ArrayList<Friend>()
         // favourites first, then alphabetical; starred and name read once per friend, not on every comparison
         val ordered = friendList.friends.map { Triple(it, it.starred, it.name.orEmpty().lowercase()) }
             .sortedWith(compareByDescending<Triple<Friend, Boolean, String>> { it.second }.thenBy { it.third })
             .map { it.first }
         for (friend in ordered) {
             val onHomeDomain = friend.addresses.any { it.domain == homeDomain }
-            val wanted = onHomeDomain && watched < DIRECTORY_PRESENCE_MAX
-            if (wanted) watched++
-            if (friend.isSubscribesEnabled == wanted) continue
+            val wanted = onHomeDomain && watchedFriends.size < DIRECTORY_PRESENCE_MAX
+            if (wanted) {
+                // the flag is set by the presence batcher, a few friends at a time
+                watchedFriends.add(friend)
+                continue
+            }
+            if (!friend.isSubscribesEnabled) continue
             friend.edit()
-            friend.isSubscribesEnabled = wanted
+            friend.isSubscribesEnabled = false
             friend.done()
-            changed = true
         }
-        if (changed || friendList.isSubscriptionsEnabled != directoryPresenceActive) {
-            friendList.isSubscriptionsEnabled = directoryPresenceActive
-            friendList.updateSubscriptions()
-            Log.i(
-                "$TAG Directory presence on [$homeDomain]: $watched extension(s), active=$directoryPresenceActive"
-            )
+        if (directoryWatchedList != null && directoryWatchedList != friendList) {
+            directoryPresence.release(null)
+        }
+        directoryWatchedList = friendList
+        directoryWatched = watchedFriends
+        val target = presenceTarget(friendList)
+        val queued = if (presenceWanted) {
+            directoryPresence.start(target, watchedFriends, restart = false)
+        } else {
+            directoryPresence.stop(target, watchedFriends)
+        }
+        Log.i(
+            "$TAG Directory presence on [$homeDomain]: ${watchedFriends.size} extension(s), active=$presenceWanted, [$queued] to change a few at a time"
+        )
+    }
+
+    // Directory presence starts and stops a few extensions at a time: up to 100 SUBSCRIBEs and their NOTIFYs at once
+    // held the core thread for over a second on a slow phone, after every network change and every return to the app
+    private val directoryPresence = PresenceBatcher<Friend>({ delay, task ->
+        coreContext.postOnCoreThreadDelayed({ task() }, delay)
+    })
+
+    // core thread only: the directory list and its watched friends, favourites first
+    private var directoryWatchedList: FriendList? = null
+    private var directoryWatched: List<Friend> = emptyList()
+
+    @WorkerThread
+    private fun presenceTarget(list: FriendList) = object : PresenceBatcher.Target<Friend> {
+        override var subscriptionsEnabled: Boolean
+            get() = list.isSubscriptionsEnabled
+            set(value) {
+                list.isSubscriptionsEnabled = value
+            }
+
+        override fun isSubscribed(item: Friend): Boolean = item.isSubscribesEnabled
+
+        override fun setSubscribed(item: Friend, subscribed: Boolean) {
+            item.isSubscribesEnabled = subscribed
+        }
+
+        override fun update() {
+            list.updateSubscriptions()
+        }
+
+        override fun isReady(): Boolean {
+            // the SDK only subscribes once the account is registered: flags set before that would all go out at once
+            val account = LinphoneUtils.getDefaultAccount() ?: return true
+            return account.state == RegistrationState.Ok
+        }
+    }
+
+    /**
+     * The network was lost, or the default account is no longer registered (connection lost, server restart): the SDK
+     * dropped the presence subscriptions or stopped refreshing them, and would send them all again at once when
+     * registered again. Holds the directory's back until then.
+     */
+    @WorkerThread
+    fun onConnectionLost() {
+        val list = directoryWatchedList
+        if (list == null) {
+            directoryPresence.invalidated = true
+            return
+        }
+        directoryPresence.suspend(presenceTarget(list), directoryWatched)
+    }
+
+    /** The default account is registered again: subscriptions held back by [onConnectionLost] go out a few at a time. */
+    @WorkerThread
+    fun onDefaultAccountRegistered() {
+        val list = directoryWatchedList ?: return
+        if (!directoryPresence.invalidated) return
+        val target = presenceTarget(list)
+        val queued = if (presenceWanted) {
+            directoryPresence.start(target, directoryWatched, restart = true)
+        } else {
+            directoryPresence.stop(target, directoryWatched)
+        }
+        Log.i("$TAG Registered again, directory presence: [$queued] extension(s) a few at a time")
+    }
+
+    /**
+     * Starts the presence subscriptions over (registered again after a lost connection, or the default account
+     * changed): the server may have lost them, and the SDK refuses NOTIFYs on dialogs it no longer knows. The
+     * directory list does it a few extensions at a time, other lists all at once as before.
+     */
+    @WorkerThread
+    fun restartPresenceSubscriptions(core: Core, reason: String) {
+        for (friendList in core.friendsLists) {
+            if (friendList == directoryWatchedList) {
+                if (!presenceWanted) continue
+                val queued = directoryPresence.start(presenceTarget(friendList), directoryWatched, restart = true)
+                Log.i("$TAG $reason, directory presence starts over, [$queued] extension(s) a few at a time")
+                continue
+            }
+            if (!friendList.isSubscriptionsEnabled) continue
+            Log.i("$TAG $reason, refreshing friend list [${withoutQuery(friendList.displayName)}] subscriptions")
+            // friendList.updateSubscriptions() won't trigger a refresh unless a friend has changed
+            friendList.isSubscriptionsEnabled = false
+            friendList.isSubscriptionsEnabled = true
         }
     }
 
@@ -959,12 +1067,58 @@ class ContactsManager
         if (active) refreshPbxStatus()
         if (directoryPresenceActive == active) return
         directoryPresenceActive = active
-        for (list in coreContext.core.friendsLists) {
-            if (list.type != FriendList.Type.VCard4) continue
-            list.isSubscriptionsEnabled = active
-            list.updateSubscriptions()
+        applyPresenceSubscriptions(coreContext.core, if (active) "back in the foreground" else "in the background")
+    }
+
+    /**
+     * Turns every friend list's presence subscriptions on or off to match the foreground state and the user's
+     * switch: the directory a few extensions at a time, other lists at once. The SDK's own switch
+     * ([net] friendlist_subscription_enabled) stays off (see [takeOverPresenceSwitch]), so this is the only place it
+     * happens.
+     */
+    @WorkerThread
+    fun applyPresenceSubscriptions(core: Core, reason: String) {
+        val wanted = presenceWanted
+        for (list in core.friendsLists) {
+            if (list == directoryWatchedList) {
+                val target = presenceTarget(list)
+                val queued = if (wanted) {
+                    directoryPresence.start(target, directoryWatched, restart = false)
+                } else {
+                    directoryPresence.stop(target, directoryWatched)
+                }
+                Log.i("$TAG Directory presence ${if (wanted) "on" else "off"} ($reason), [$queued] a few at a time")
+                continue
+            }
+            // a directory list whose friends are not known yet is turned on by enableDirectoryPresenceSubscriptions
+            if (wanted && list.type == FriendList.Type.VCard4) continue
+            if (list.isSubscriptionsEnabled == wanted) continue
+            list.isSubscriptionsEnabled = wanted
+            Log.i("$TAG Friend list [${withoutQuery(list.displayName)}] presence ${if (wanted) "on" else "off"} ($reason)")
         }
-        Log.i("$TAG Directory presence subscriptions ${if (active) "resumed" else "paused"}")
+    }
+
+    /**
+     * The SDK turns every friend list's subscriptions off when the app goes to the background (after 2 s) and on
+     * again when it comes back, all at once, if [net] friendlist_subscription_enabled is set. That was up to 100
+     * unsubscribes and 100 SUBSCRIBEs for any quick look at another app. The app keeps that switch off and does it
+     * itself ([applyPresenceSubscriptions]), with the user's choice kept in [app] presence_subscriptions. Called before
+     * the Core starts (friend lists take their initial state from the switch) and after provisioning, which may set
+     * it again.
+     */
+    @WorkerThread
+    fun takeOverPresenceSwitch(core: Core) {
+        val config = core.config
+        val sdkSwitch = config.getInt("net", "friendlist_subscription_enabled", 1)
+        val taken = config.hasEntry("app", "presence_subscriptions") != 0
+        if (sdkSwitch == 0 && taken) return
+        // the SDK's switch on means presence on (first run, or provisioning set it); off before the app took it over
+        // was the user's choice
+        corePreferences.presenceSubscriptions = sdkSwitch != 0
+        config.setInt("net", "friendlist_subscription_enabled", 0)
+        Log.i(
+            "$TAG Presence subscriptions [${if (sdkSwitch != 0) "on" else "off"}] are now turned on and off by the app, not the SDK"
+        )
     }
 
     @WorkerThread
@@ -982,6 +1136,9 @@ class ContactsManager
         for (list in core.friendsLists) {
             list.removeListener(friendListListener)
         }
+        directoryPresence.release(null)
+        directoryWatchedList = null
+        directoryWatched = emptyList()
     }
 
     @WorkerThread

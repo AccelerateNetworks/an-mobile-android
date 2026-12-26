@@ -1356,6 +1356,12 @@ class CoreContext
         corePreferences.provisioningUnregistered = registered.mapNotNull {
             it.params.identityAddress?.asStringUriOnly()
         }.joinToString("\n")
+        // Disabling registration is written in the account's proxy_N section: a payload putting another identity
+        // in that section without its own reg_sendregister would keep it disabled, so every identity known now is
+        // saved too, and the ones the payload brings register as well
+        corePreferences.provisioningKnownIdentities = core.accountList.mapNotNull {
+            it.params.identityAddress?.asStringUriOnly()
+        }.joinToString("\n")
         core.config.sync()
         for (account in registered) {
             Log.i("$TAG Unregistering [${account.params.identityAddress?.asStringUriOnly()}] before remote provisioning")
@@ -1403,11 +1409,19 @@ class CoreContext
         val identities = corePreferences.provisioningUnregistered
         if (identities.isEmpty()) return
         val wanted = identities.split("\n").toSet()
+        val known = corePreferences.provisioningKnownIdentities.split("\n").filter { it.isNotEmpty() }.toSet()
         corePreferences.provisioningUnregistered = ""
+        corePreferences.provisioningKnownIdentities = ""
         for (account in core.accountList) {
             val identity = account.params.identityAddress?.asStringUriOnly() ?: continue
-            if (identity in wanted && !account.params.isRegisterEnabled) {
-                Log.i("$TAG [$identity] is still there after remote provisioning, registering it again")
+            // kept identities we unregistered, and identities the payload brought (possibly in a section that
+            // still holds the disabled registration of the one it replaced); an account whose registration was
+            // already off before stays off
+            val isNew = identity !in known
+            if ((identity in wanted || isNew) && !account.params.isRegisterEnabled) {
+                Log.i(
+                    "$TAG [$identity] ${if (isNew) "came with" else "is still there after"} remote provisioning, enabling its registration"
+                )
                 val params = account.params.clone()
                 params.isRegisterEnabled = true
                 account.params = params

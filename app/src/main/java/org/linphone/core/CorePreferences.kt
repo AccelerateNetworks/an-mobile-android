@@ -93,6 +93,14 @@ class CorePreferences
             config.setString("app", "provisioning_unregistered", value)
         }
 
+    // Every identity configured before a remote provisioning restart that unregistered accounts
+    @get:AnyThread @set:WorkerThread
+    var provisioningKnownIdentities: String
+        get() = config.getString("app", "provisioning_known_identities", "").orEmpty()
+        set(value) {
+            config.setString("app", "provisioning_known_identities", value)
+        }
+
     @get:AnyThread @set:WorkerThread
     var linphoneConfigurationVersion: Int
         get() = config.getInt("app", "config_version", 52005)

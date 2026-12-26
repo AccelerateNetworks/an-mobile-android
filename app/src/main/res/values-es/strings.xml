@@ -338,6 +338,7 @@
     <string name="call_outgoing">Llamada saliente</string>
     <string name="call_audio_incoming">Llamada entrante</string>
     <string name="call_locally_ended">Ha finalizado la llamada</string>
+    <string name="call_ended_connection_lost">Llamada finalizada: conexión perdida</string>
     <string name="call_action_start_new_call">Nueva llamada</string>
     <string name="call_error_user_busy_toast">Usuario ocupado</string>
     <string name="call_error_server_timeout_toast">Tiempo de respuesta agotado del servidor</string>

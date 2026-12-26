@@ -781,6 +781,7 @@
     <string name="account_settings_apply_international_prefix_title">Telefonnummern mit internationaler Vorwahl formatieren</string>
     <string name="call_audio_record_permission_not_granted_toast">Audioaufzeichnung Erlaubnis abgelehnt!</string>
     <string name="call_locally_ended">Sie haben den Anruf beendet</string>
+    <string name="call_ended_connection_lost">Anruf beendet: Verbindung verloren</string>
     <string name="content_description_go_to_conversation">Zum Chat</string>
     <string name="content_description_copy_text_to_clipboard">Text in die Zwischenablage kopieren</string>
     <string name="content_description_voicemail_available">Sprachnachrichten verfügbar</string>

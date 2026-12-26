@@ -820,6 +820,7 @@
     <string name="meeting_waiting_room_cancel">Annulla</string>
     <string name="call_video_incoming">Videochiamata in entrata</string>
     <string name="call_locally_ended">Hai terminato la chiamata</string>
+    <string name="call_ended_connection_lost">Chiamata terminata: connessione persa</string>
     <string name="assistant_forgotten_password_message">Hai creato l\'account usando:</string>
     <string name="bottom_navigation_contacts_label">Contatti</string>
     <string name="bottom_navigation_conversations_label">Conversazioni</string>

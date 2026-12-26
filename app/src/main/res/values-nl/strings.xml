@@ -410,6 +410,7 @@
     <string name="conversation_text_field_hint">Zeg iets…</string>
     <string name="call_video_incoming">Inkomende video-oproep</string>
     <string name="call_locally_ended">Je hebt de oproep beëindigd</string>
+    <string name="call_ended_connection_lost">Oproep beëindigd: verbinding verbroken</string>
     <string name="call_remotely_ended">De gesprekspartner heeft de oproep beëindigd</string>
     <string name="call_audio_incoming_for_account">Inkomende oproep voor %s</string>
     <string name="call_transfer_current_call_title">Zet %s over naar…</string>

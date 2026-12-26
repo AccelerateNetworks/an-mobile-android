@@ -54,6 +54,7 @@ import org.linphone.core.CoreListenerStub
 import org.linphone.core.Friend
 import org.linphone.core.MediaDirection
 import org.linphone.core.MediaEncryption
+import org.linphone.core.Reason
 import org.linphone.core.SecurityLevel
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
@@ -163,6 +164,10 @@ class CurrentCallViewModel
     val showDisplayedAddress = MutableLiveData<Boolean>(false)
 
     var terminatedByUser = false
+
+    // The call ended because the network or the server was lost (IOError), not because the other side hung up
+    @Volatile
+    var endedByConnectionLoss = false
 
     val isRemoteRecordingEvent: MutableLiveData<Event<Pair<Boolean, String>>> by lazy {
         MutableLiveData()
@@ -1080,6 +1085,7 @@ class CurrentCallViewModel
         contact.value?.destroy()
 
         terminatedByUser = false
+        endedByConnectionLoss = false
         currentCall = call
         callStatsModel.update(call, call.audioStats)
         callMediaEncryptionModel.update(call)
@@ -1511,8 +1517,15 @@ class CurrentCallViewModel
                 Log.i("$TAG Go to ended call fragment")
                 updateCallDuration()
 
+                endedByConnectionLoss = !terminatedByUser &&
+                    (reason == Reason.IOError || call.errorInfo.reason == Reason.IOError)
+                val wasConnected = call.callLog.duration > 0
+
                 // Show that call was ended for a few seconds, then leave
-                val text = if (call.state == Call.State.Error) {
+                val text = if (endedByConnectionLoss && wasConnected) {
+                    // the ended call screen already says the connection was lost
+                    ""
+                } else if (call.state == Call.State.Error) {
                     LinphoneUtils.getCallErrorInfoToast(call)
                 } else {
                     ""

@@ -523,6 +523,7 @@
     <string name="call_audio_incoming">Chamada recebida</string>
     <string name="call_video_incoming">Chamada de vídeo recebida</string>
     <string name="call_locally_ended">Você encerrou a chamada</string>
+    <string name="call_ended_connection_lost">Chamada encerrada: conexão perdida</string>
     <string name="call_remotely_ended">O correspondente encerrou a chamada</string>
     <string name="call_audio_incoming_for_account">Chamada recebida para %s</string>
     <string name="call_video_incoming_for_account">Chamada de vídeo recebida para %s</string>

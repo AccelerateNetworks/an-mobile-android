@@ -234,6 +234,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         }
     }
 
+    // set when the user sends a message, until it is added to the list
+    private var scrollToSentMessage = false
+
     private val dataObserver = object : AdapterDataObserver() {
         override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
             if (positionStart > 0) {
@@ -248,6 +251,19 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     )
                     recyclerView.scrollToPosition(indexToScrollTo)
                     viewModel.searchInProgress.postValue(false)
+                }
+            }
+
+            // The user's own message always comes into view: opening the keyboard shrinks the list, which then no
+            // longer counts as at the bottom, so the message just sent stayed hidden under it
+            if (scrollToSentMessage && positionStart + itemCount == adapter.itemCount) {
+                val last = adapter.currentList.lastOrNull()?.model as? MessageModel
+                if (last?.isOutgoing == true) {
+                    scrollToSentMessage = false
+                    Log.i("$TAG Message sent by the user added at the end, scrolling to it")
+                    viewModel.isUserScrollingUp.value = false
+                    binding.eventsList.scrollToPosition(adapter.itemCount - 1)
+                    return
                 }
             }
 
@@ -769,6 +785,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
 
         sendMessageViewModel.messageSentEvent.observe(viewLifecycleOwner) {
             it.consume { message ->
+                scrollToSentMessage = true
                 sharedViewModel.updateConversationLastMessageEvent.value = Event(viewModel.conversationId)
                 viewModel.addSentMessageToEventsList(message)
             }

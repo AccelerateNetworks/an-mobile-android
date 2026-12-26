@@ -19,6 +19,7 @@
  */
 package org.linphone.ui.main.history.viewmodel
 
+import android.os.SystemClock
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.MutableLiveData
@@ -41,6 +42,7 @@ import org.linphone.ui.main.history.model.CallLogModel
 import org.linphone.ui.main.history.model.CallLogModelWrapper
 import org.linphone.ui.main.model.ConversationContactOrSuggestionModel
 import org.linphone.ui.main.viewmodel.AbstractMainViewModel
+import org.linphone.utils.CoreThreadBatches
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 import java.text.Collator
@@ -51,6 +53,8 @@ class HistoryListViewModel
     constructor() : AbstractMainViewModel() {
     companion object {
         private const val TAG = "[History List ViewModel]"
+
+        private const val FIRST_PAGE = 10
     }
 
     val callLogs = MutableLiveData<ArrayList<CallLogModelWrapper>>()
@@ -86,6 +90,10 @@ class HistoryListViewModel
     private var myCallsOnly = true
 
     private var waitingForMagicSearchResults = false
+
+    // bumped by every list update, so a build still running for an older one stops
+    @Volatile
+    private var buildGeneration = 0
 
     @Volatile
     private var myCallsFilterShown: Boolean? = null
@@ -171,6 +179,7 @@ class HistoryListViewModel
         super.onCleared()
 
         coreContext.postOnCoreThread { core ->
+            buildGeneration++
             coreContext.contactsManager.removeListener(contactsListener)
             core.removeListener(coreListener)
             coreContext.historySync.removeListener(historyImportListener)
@@ -260,8 +269,7 @@ class HistoryListViewModel
             )
         }
 
-        val list = arrayListOf<CallLogModelWrapper>()
-
+        val started = SystemClock.elapsedRealtime()
         val account = LinphoneUtils.getDefaultAccount()
         // Fetch all call logs if only one account to workaround no history issue
         // TODO FIXME: remove workaround later
@@ -270,25 +278,59 @@ class HistoryListViewModel
         } else {
             coreContext.core.callLogs
         }
+        val fetchedMs = SystemClock.elapsedRealtime() - started
 
-        for (callLog in logs) {
-            if (missedOnly && !LinphoneUtils.isCallLogMissed(callLog)) continue
-            if (mineOnly && recordings.isNotMine(callLog)) continue
-
-            val model = CallLogModel(callLog)
-            if (isCallLogMatchingFilter(model, filter)) {
-                list.add(CallLogModelWrapper(model))
+        val generation = ++buildGeneration
+        val build = { callLog: CallLog ->
+            if ((missedOnly && !LinphoneUtils.isCallLogMissed(callLog)) ||
+                (mineOnly && recordings.isNotMine(callLog))
+            ) {
+                null
+            } else {
+                val model = CallLogModel(callLog)
+                if (isCallLogMatchingFilter(model, filter)) CallLogModelWrapper(model) else null
             }
         }
 
-        Log.i("$TAG Fetched [${list.size}] call log(s)")
-        if (!searchContacts) {
-            callLogs.postValue(list)
-        } else {
+        if (searchContacts) {
+            // a search waits for the contacts search results anyway: built in one go as before
+            val list = arrayListOf<CallLogModelWrapper>()
+            for (callLog in logs) build(callLog)?.let { list.add(it) }
+            Log.i("$TAG Fetched [${list.size}] call log(s) of [${logs.size}] for a search")
             fetchInProgress.postValue(true)
             tempCallLogsList.clear()
             tempCallLogsList.addAll(list)
+            return
         }
+
+        // Each call log model looks up its contact and avatar (about 5 ms each on a slow phone, the first lookup
+        // also builds the phone number index): built in short core-thread steps after this one, which read the
+        // call logs, the first page shown at once when the list is empty.
+        val items = logs.toList()
+        coreContext.postOnCoreThread { buildCallLogsList(items, generation, fetchedMs, build) }
+    }
+
+    @WorkerThread
+    private fun buildCallLogsList(
+        logs: List<CallLog>,
+        generation: Int,
+        fetchedMs: Long,
+        build: (CallLog) -> CallLogModelWrapper?
+    ) {
+        CoreThreadBatches.run(
+            logs,
+            FIRST_PAGE,
+            isCurrent = { generation == buildGeneration },
+            build = build,
+            onFirstPage = if (callLogs.value.orEmpty().isEmpty()) { page -> callLogs.postValue(ArrayList(page)) } else null,
+            onDone = { list, stats ->
+                Log.i(
+                    "$TAG Fetched [${list.size}] call log(s) of [${logs.size}] in [${stats.elapsedMs + fetchedMs}] ms, [${stats.steps}] step(s) ([$fetchedMs] ms reading them)"
+                )
+                callLogs.postValue(ArrayList(list))
+            },
+            onCancelled = { }
+        )
     }
 
     // The PBX history settings can arrive after this screen was created (provisioning, first sign-in): every

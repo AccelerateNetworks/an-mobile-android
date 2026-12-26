@@ -38,6 +38,9 @@ class AddParticipantsViewModel
         private const val TAG = "[Add Participants ViewModel]"
     }
 
+    // several numbers typed or pasted at once: one row selects them all for a group
+    override val offersGroupRow = true
+
     val selectedSipUrisEvent = MutableLiveData<Event<ArrayList<String>>>()
 
     init {

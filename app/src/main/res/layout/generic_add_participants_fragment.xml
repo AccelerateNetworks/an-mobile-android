@@ -171,6 +171,23 @@
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintTop_toBottomOf="@id/no_contact_image" />
 
+                    <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/default_text_style_300"
+                        android:id="@+id/number_entry_hint"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:padding="5dp"
+                        android:text="@{viewModel.numberEntryHint}"
+                        android:textColor="?attr/color_main2_600"
+                        android:textSize="12sp"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:visibility="@{viewModel.numberEntryHint.length() > 0 ? View.VISIBLE : View.GONE, default=gone}"
+                        app:layout_constraintTop_toBottomOf="@id/search_bar"
+                        app:layout_constraintStart_toStartOf="@id/search_bar"
+                        app:layout_constraintEnd_toEndOf="@id/search_bar"/>
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/contacts_list"
                         android:layout_width="0dp"
@@ -179,7 +196,7 @@
                         android:visibility="@{viewModel.isEmpty ? View.GONE : View.VISIBLE}"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/search_bar"
+                        app:layout_constraintTop_toBottomOf="@id/number_entry_hint"
                         app:layout_constraintBottom_toBottomOf="parent" />
 
                 </androidx.constraintlayout.widget.ConstraintLayout>

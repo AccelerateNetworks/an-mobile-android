@@ -47,6 +47,7 @@ import org.linphone.utils.ChatRoomCreationGuard
 import org.linphone.utils.CoreThreadBatches
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PhoneEntry
 import java.text.Collator
 import java.util.Locale
 
@@ -496,8 +497,10 @@ class ConversationsListViewModel
             } else if (address != null) {
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
                     // A typed number is called in the PBX form (1NXXNXXXXXX), as from the new call screen
+                    // "call me at (206) 555-1234": the first number found in the text (PhoneEntry), else the text
+                    val typed = (PhoneEntry.parse(currentFilter) as? PhoneEntry.Result.Numbers)?.numbers?.firstOrNull()
                     val requestAddress = LinphoneUtils.getPbxNumberAddress(
-                        LinphoneUtils.interpretUrl(currentFilter) ?: address
+                        LinphoneUtils.interpretUrl(typed ?: currentFilter) ?: address
                     )
                     val model = ConversationContactOrSuggestionModel(requestAddress) {
                         coreContext.startAudioCall(requestAddress)

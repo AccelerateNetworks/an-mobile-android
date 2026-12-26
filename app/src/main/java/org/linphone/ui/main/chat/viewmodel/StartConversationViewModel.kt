@@ -47,6 +47,9 @@ class StartConversationViewModel
         private const val FAILED_ROOM_DELETE_DELAY_MS = 500L
     }
 
+    // several numbers typed or pasted at once: one row selects them all for a group
+    override val offersGroupRow = true
+
     val hideGroupChatButton = MutableLiveData<Boolean>()
 
     val subject = MutableLiveData<String>()

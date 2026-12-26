@@ -39,6 +39,7 @@ import org.linphone.ui.main.history.model.NumpadModel
 import org.linphone.ui.main.viewmodel.AddressSelectionViewModel
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PhoneEntry
 
 class StartCallViewModel
     @UiThread
@@ -49,6 +50,9 @@ class StartCallViewModel
         // a number typed on the keypad: the screen shows about 8 rows and the list narrows with each digit
         private const val DIGITS_SEARCH_LIMIT = 50
     }
+
+    // a call may go where a text can't (another country): the typed text is called as before
+    override val textingRules = false
 
     @WorkerThread
     override fun searchLimitFor(filter: String): Int {
@@ -140,7 +144,7 @@ class StartCallViewModel
                 if (suggestion.isNotEmpty()) {
                     Log.i("$TAG Using numpad dial button to call [$suggestion]")
                     coreContext.postOnCoreThread { core ->
-                        val address = LinphoneUtils.interpretUrl(suggestion)?.let {
+                        val address = LinphoneUtils.interpretUrl(typedNumber(suggestion))?.let {
                             LinphoneUtils.getPbxNumberAddress(it)
                         }
                         if (address != null) {
@@ -158,7 +162,7 @@ class StartCallViewModel
                 if (suggestion.isNotEmpty()) {
                     Log.i("$TAG Using numpad transfer button to blind forward call to [$suggestion]")
                     coreContext.postOnCoreThread { core ->
-                        val address = LinphoneUtils.interpretUrl(suggestion)?.let {
+                        val address = LinphoneUtils.interpretUrl(typedNumber(suggestion))?.let {
                             LinphoneUtils.getPbxNumberAddress(it)
                         }
                         if (address != null) {
@@ -256,4 +260,9 @@ class StartCallViewModel
             }
         }
     }
+
+    /** The first number in what was typed or pasted ("call 206-555-1234 thx"), or the text as typed. */
+    private fun typedNumber(text: String): String =
+        (PhoneEntry.parse(text) as? PhoneEntry.Result.Numbers)?.numbers?.firstOrNull() ?: text
+
 }

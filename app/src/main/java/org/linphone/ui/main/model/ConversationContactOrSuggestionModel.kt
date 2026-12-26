@@ -35,9 +35,12 @@ class ConversationContactOrSuggestionModel
     val conversationId: String = "",
     conversationSubject: String? = null,
     val friend: Friend? = null,
+    /** Set on the row offering one group with several numbers typed or pasted at once. */
+    val groupAddresses: List<Address>? = null,
     private val onClicked: ((Address) -> Unit)? = null
 ) {
-    val id = friend?.refKey ?: address.asStringUriOnly().hashCode()
+    val id = friend?.refKey ?: groupAddresses?.joinToString { it.asStringUriOnly() }?.hashCode()
+        ?: address.asStringUriOnly().hashCode()
 
     val isFriend = friend != null
 

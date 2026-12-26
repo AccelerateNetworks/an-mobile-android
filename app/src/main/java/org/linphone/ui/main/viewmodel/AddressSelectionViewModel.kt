@@ -22,6 +22,7 @@ package org.linphone.ui.main.viewmodel
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.AnyThread
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.MutableLiveData
@@ -32,6 +33,7 @@ import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.contacts.ContactsManager
 import org.linphone.contacts.getListOfSipAddressesAndPhoneNumbers
+import org.linphone.core.Account
 import org.linphone.core.Address
 import org.linphone.core.ChatRoom
 import org.linphone.core.Friend
@@ -48,6 +50,7 @@ import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 import org.linphone.utils.PbxNumberForm
+import org.linphone.utils.PhoneEntry
 import kotlin.collections.find
 import kotlin.collections.orEmpty
 
@@ -78,6 +81,9 @@ abstract class AddressSelectionViewModel
 
     val showResultsLimitReached = MutableLiveData<Boolean>()
 
+    /** Why the typed text can't be texted ("Add the area code"...), empty when there is nothing to say. */
+    val numberEntryHint = MutableLiveData<String>()
+
     val showNumberOrAddressPickerDialogEvent: MutableLiveData<Event<List<ContactNumberOrAddressModel>>> by lazy {
         MutableLiveData()
     }
@@ -91,6 +97,19 @@ abstract class AddressSelectionViewModel
     protected var skipConversation: Boolean = true
 
     private var currentFilter = ""
+
+    // core thread only: what the typed text reads as (PhoneEntry), and the text given to the search for it
+    private var currentEntry: PhoneEntry.Result = PhoneEntry.Result.NotANumber
+    private var searchedFilter = ""
+
+    /**
+     * Texting pickers hide a number that can't be texted (7 digits, another country) and say why; the new call
+     * screen keeps calling what was typed, as before.
+     */
+    protected open val textingRules = true
+
+    /** Pickers that can make a group offer one row for several numbers typed or pasted at once. */
+    protected open val offersGroupRow = false
 
     // core thread only: suggestion avatars by SIP URI, see getContactAvatarModelForAddress
     private val suggestionAvatars = HashMap<String, ContactAvatarModel>()
@@ -347,25 +366,32 @@ abstract class AddressSelectionViewModel
         }
         queuedSearch = null
         searchRunningSince = now
-        rowLimit = searchLimitFor(filter)
+        // "call me at (206) 555-1234": the search is given the number's 10 digits, which history and contacts match
+        val entry = PhoneEntry.parse(filter)
+        val searched = (entry as? PhoneEntry.Result.Numbers)?.numbers?.firstOrNull()?.substring(1) ?: filter
+        rowLimit = searchLimitFor(searched)
         if (previousFilter.isNotEmpty() && (
-            previousFilter.length > filter.length ||
-                (previousFilter.length == filter.length && previousFilter != filter)
+            previousFilter.length > searched.length ||
+                (previousFilter.length == searched.length && previousFilter != searched)
             )
         ) {
             magicSearch.resetSearchCache()
         }
         currentFilter = filter
-        previousFilter = filter
+        currentEntry = entry
+        searchedFilter = searched
+        previousFilter = searched
+        val reason = (entry as? PhoneEntry.Result.Reject)?.reason
+        numberEntryHint.postValue(if (textingRules && reason != null) hintFor(reason) else "")
 
         val domain = corePreferences.contactsFilter
         Log.i(
-            "$TAG Asking Magic search for contacts matching filter [$filter], domain [$domain] and in sources [$sources]"
+            "$TAG Asking Magic search for contacts matching filter [$searched], domain [$domain] and in sources [$sources]"
         )
         searchInProgress.postValue(filter.isNotEmpty())
         showResultsLimitReached.postValue(false)
         magicSearch.getContactsListAsync(
-            filter,
+            searched,
             domain,
             sources,
             MagicSearch.Aggregation.Friend
@@ -378,7 +404,7 @@ abstract class AddressSelectionViewModel
         val t0 = SystemClock.uptimeMillis()
 
         val conversationsList = if (!skipConversation) {
-            getConversationsList(currentFilter)
+            getConversationsList(searchedFilter)
         } else {
             arrayListOf()
         }
@@ -390,7 +416,7 @@ abstract class AddressSelectionViewModel
         val domain = corePreferences.contactsFilter
         // Make a quick synchronous search for favorites (in case of total results exceed magic search limit to prevent missing ones)
         // TODO FIXME: to improve like it's done in ContactsListViewModel but will require UI changes
-        val favorites = favouritesMagicSearch.getContactsList(currentFilter, domain, MagicSearch.Source.FavoriteFriends.toInt(), MagicSearch.Aggregation.Friend)
+        val favorites = favouritesMagicSearch.getContactsList(searchedFilter, domain, MagicSearch.Source.FavoriteFriends.toInt(), MagicSearch.Aggregation.Friend)
         for (result in favorites) {
             val address = result.address
             val friend = result.friend ?: continue
@@ -485,16 +511,15 @@ abstract class AddressSelectionViewModel
                 }
 
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
-                    val requestAddress = LinphoneUtils.getPbxNumberAddress(
-                        LinphoneUtils.interpretUrl(currentFilter) ?: address,
-                        account
-                    )
-                    val model = ConversationContactOrSuggestionModel(requestAddress) {
-                        coreContext.startAudioCall(requestAddress)
+                    for (requestAddress in typedAddresses(address, account)) {
+                        val model = ConversationContactOrSuggestionModel(requestAddress) {
+                            coreContext.startAudioCall(requestAddress)
+                        }
+                        val avatarModel = getContactAvatarModelForAddress(requestAddress)
+                        model.avatarModel.postValue(avatarModel)
+                        requestList.add(model)
                     }
-                    val avatarModel = getContactAvatarModelForAddress(requestAddress)
-                    model.avatarModel.postValue(avatarModel)
-                    requestList.add(model)
+                    groupRow(account)?.let { requestList.add(0, it) }
                     continue
                 }
 
@@ -518,6 +543,7 @@ abstract class AddressSelectionViewModel
         }
         // The typed text's own row only when no suggestion or listed contact already stands for that number
         requestList.removeAll {
+            if (it.groupAddresses != null) return@removeAll false
             val username = it.address.username.orEmpty()
             if (PbxNumberForm.key(username, it.address.domain, countryCode) in suggestedKeys) return@removeAll true
             val number = PbxNumberForm.nanpUsername(username, countryCode) ?: return@removeAll false
@@ -676,6 +702,20 @@ abstract class AddressSelectionViewModel
 
     @UiThread
     fun handleClickOnContactModel(model: ConversationContactOrSuggestionModel) {
+        val groupAddresses = model.groupAddresses
+        if (groupAddresses != null) {
+            // Several numbers typed or pasted at once: all of them go in the selection of a new group
+            Log.i("$TAG Group row clicked, selecting its [${groupAddresses.size}] numbers")
+            if (multipleSelectionMode.value != true) switchToMultipleSelectionMode()
+            coreContext.postOnCoreThread {
+                for (address in groupAddresses) {
+                    val avatarModel = coreContext.contactsManager.getContactAvatarModelForAddress(address)
+                    addAddressModelToSelection(SelectedAddressModel(address, avatarModel) { removeAddressModelFromSelection(it) })
+                }
+                coreContext.postOnMainThread { clearFilter() }
+            }
+            return
+        }
         if (model.selected.value == true) {
             Log.i(
                 "$TAG User clicked on already selected item [${model.name}], removing it from selection"
@@ -745,6 +785,61 @@ abstract class AddressSelectionViewModel
             clearFilter()
         }
     }
+
+    /**
+     * The addresses the typed text stands for: each number found in it (PhoneEntry) in PBX form, nothing when it is a
+     * number that can't be texted (texting pickers), or the text as typed for an extension, short code or username.
+     */
+    @WorkerThread
+    private fun typedAddresses(sdkAddress: Address, account: Account?): List<Address> {
+        return when (val entry = currentEntry) {
+            is PhoneEntry.Result.Numbers -> entry.numbers.mapNotNull { number ->
+                LinphoneUtils.interpretUrl(number, account)?.let { LinphoneUtils.getPbxNumberAddress(it, account) }
+            }
+            is PhoneEntry.Result.Reject -> if (textingRules) {
+                emptyList()
+            } else {
+                listOf(LinphoneUtils.getPbxNumberAddress(LinphoneUtils.interpretUrl(currentFilter) ?: sdkAddress, account))
+            }
+            PhoneEntry.Result.NotANumber -> listOf(
+                LinphoneUtils.getPbxNumberAddress(LinphoneUtils.interpretUrl(currentFilter) ?: sdkAddress, account)
+            )
+        }
+    }
+
+    /** One row standing for all the numbers typed or pasted at once, where a group can be made of them. */
+    @WorkerThread
+    private fun groupRow(account: Account?): ConversationContactOrSuggestionModel? {
+        val numbers = (currentEntry as? PhoneEntry.Result.Numbers)?.numbers ?: return null
+        if (!offersGroupRow || numbers.size < 2) return null
+        val addresses = numbers.mapNotNull { number ->
+            LinphoneUtils.interpretUrl(number, account)?.let { LinphoneUtils.getPbxNumberAddress(it, account) }
+        }
+        if (addresses.size < 2) return null
+        val title = AppUtils.getString(R.string.phone_entry_group_row).format(
+            numbers.joinToString(", ") { PhoneEntry.display(it) ?: it }
+        )
+        val model = ConversationContactOrSuggestionModel(
+            addresses.first(),
+            conversationSubject = title,
+            groupAddresses = addresses
+        )
+        val fakeFriend = coreContext.core.createFriend()
+        fakeFriend.name = title
+        val avatarModel = ContactAvatarModel(fakeFriend)
+        avatarModel.defaultToConversationIcon.postValue(true)
+        model.avatarModel.postValue(avatarModel)
+        return model
+    }
+
+    @AnyThread
+    private fun hintFor(reason: PhoneEntry.Reason): String = AppUtils.getString(
+        when (reason) {
+            PhoneEntry.Reason.AREA_CODE -> R.string.phone_entry_add_area_code
+            PhoneEntry.Reason.US_CANADA_ONLY -> R.string.phone_entry_us_canada_only
+            PhoneEntry.Reason.INVALID -> R.string.phone_entry_invalid
+        }
+    )
 
     @WorkerThread
     private fun getContactAvatarModelForAddress(address: Address): ContactAvatarModel {

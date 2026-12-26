@@ -622,7 +622,8 @@ class HistorySync(context: Context) {
 
     /**
      * Same address as the live call log of this call: outgoing calls are logged with what the app
-     * dials (E.164 from LinphoneUtils.interpretUrl), incoming ones with the caller number the PBX sends,
+     * dials (1NXXNXXXXXX from the call pickers, E.164 from LinphoneUtils.interpretUrl elsewhere; the
+     * SDK matches the two on the last 10 digits), incoming ones with the caller number the PBX sends,
      * which it also writes to its CDR (+1NXXNXXXXXX, 1NXXNXXXXXX or 10 digits depending on the domain),
      * so it is kept as is. Extensions stay as they are.
      */

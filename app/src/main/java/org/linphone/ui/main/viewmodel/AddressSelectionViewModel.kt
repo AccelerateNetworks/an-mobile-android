@@ -426,6 +426,14 @@ abstract class AddressSelectionViewModel
         val countryCode = account?.params?.internationalPrefix
         val suggestedKeys = HashSet<String>()
         var contactKeys: Set<String>? = null
+        // Results come sorted by name, contacts and plain addresses mixed: take the keys from every contact found,
+        // not only from those already listed when the first plain address comes
+        val keysOfContacts = {
+            contactKeys ?: contactKeysOf(
+                results.mapNotNull { it.friend } + favoritesList.mapNotNull { it.friend },
+                countryCode
+            ).also { contactKeys = it }
+        }
 
         for (result in results) {
             val address = result.address
@@ -478,7 +486,7 @@ abstract class AddressSelectionViewModel
                 val username = suggestion.username.orEmpty()
                 val key = PbxNumberForm.key(username, suggestion.domain, countryCode)
                 if (key in suggestedKeys) continue
-                val keys = contactKeys ?: contactKeysOf(contactsList, favoritesList, countryCode).also { contactKeys = it }
+                val keys = keysOfContacts()
                 val number = PbxNumberForm.nanpUsername(username, countryCode)
                 if ((number != null && "p|$number" in keys) || "a|$username@${suggestion.domain.orEmpty().lowercase()}" in keys) {
                     continue
@@ -497,7 +505,7 @@ abstract class AddressSelectionViewModel
             val username = it.address.username.orEmpty()
             if (PbxNumberForm.key(username, it.address.domain, countryCode) in suggestedKeys) return@removeAll true
             val number = PbxNumberForm.nanpUsername(username, countryCode) ?: return@removeAll false
-            val keys = contactKeys ?: contactKeysOf(contactsList, favoritesList, countryCode).also { contactKeys = it }
+            val keys = keysOfContacts()
             "p|$number" in keys
         }
 
@@ -527,16 +535,11 @@ abstract class AddressSelectionViewModel
         )
     }
 
-    /** Keys of the numbers ("p|1NXXNXXXXXX") and SIP addresses ("a|user@domain") of the listed contacts. */
+    /** Keys of the numbers ("p|1NXXNXXXXXX") and SIP addresses ("a|user@domain") of [friends]. */
     @WorkerThread
-    private fun contactKeysOf(
-        contacts: List<ConversationContactOrSuggestionModel>,
-        favorites: List<ConversationContactOrSuggestionModel>,
-        countryCode: String?
-    ): Set<String> {
+    private fun contactKeysOf(friends: List<Friend>, countryCode: String?): Set<String> {
         val keys = HashSet<String>()
-        for (model in contacts + favorites) {
-            val friend = model.friend ?: continue
+        for (friend in friends.distinct()) {
             for (phone in friend.phoneNumbers) {
                 PbxNumberForm.nanpUsername(phone, countryCode)?.let { keys.add("p|$it") }
             }

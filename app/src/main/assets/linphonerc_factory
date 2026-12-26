@@ -19,7 +19,9 @@ auto_answer_replacing_calls=1
 ping_with_options=0
 use_cpim=1
 zrtp_key_agreements_suites=MS_ZRTP_KEY_AGREEMENT_K255_MLK512,MS_ZRTP_KEY_AGREEMENT_K255_KYB512
-chat_messages_aggregation_delay=1000
+# a lone text waited a full second before the app saw it; a burst (after a push) still comes as one batch,
+# the wait restarts with each message
+chat_messages_aggregation_delay=250
 chat_messages_aggregation=1
 update_presence_model_timestamp_before_publish_expires_refresh=1
 

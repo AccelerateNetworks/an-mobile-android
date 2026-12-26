@@ -173,8 +173,9 @@ abstract class AddressSelectionViewModel
         coreContext.postOnCoreThread { core ->
             coreContext.contactsManager.addListener(contactsListener)
             magicSearch = core.createMagicSearch()
-            magicSearch.limitedSearch = true
-            magicSearch.searchLimit = corePreferences.magicSearchResultsLimit
+            // Not limited by the SDK: it sorts by name, history numbers before contacts, and cuts there, so a few
+            // contacts were lost behind hundreds of numbers. The rows are cut in processMagicSearchResults instead.
+            magicSearch.limitedSearch = false
             magicSearch.addListener(magicSearchListener)
 
             favouritesMagicSearch = core.createMagicSearch()
@@ -325,12 +326,13 @@ abstract class AddressSelectionViewModel
         }
     }
 
-    /** The most results asked for [filter]; each one is turned into a list item on the core thread. */
+    /** The most contact and suggestion rows shown for [filter]; each one is turned into a list item on the core thread. */
     @WorkerThread
     protected open fun searchLimitFor(filter: String): Int = corePreferences.magicSearchResultsLimit
 
     // core thread only: when the running search started (0 = none), and the filter asked for while it runs
     private var searchRunningSince = 0L
+    private var rowLimit = 0
     private var queuedSearch: Pair<String, Int>? = null
 
     @WorkerThread
@@ -345,8 +347,7 @@ abstract class AddressSelectionViewModel
         }
         queuedSearch = null
         searchRunningSince = now
-        val limit = searchLimitFor(filter)
-        if (magicSearch.searchLimit != limit) magicSearch.searchLimit = limit
+        rowLimit = searchLimitFor(filter)
         if (previousFilter.isNotEmpty() && (
             previousFilter.length > filter.length ||
                 (previousFilter.length == filter.length && previousFilter != filter)
@@ -435,9 +436,17 @@ abstract class AddressSelectionViewModel
             ).also { contactKeys = it }
         }
 
-        for (result in results) {
+        // Contacts first, then the history numbers, up to rowLimit rows; the typed number's own row is always kept
+        val (withFriend, withoutFriend) = results.partition { it.friend != null }
+        var cut = false
+        for (result in withFriend + withoutFriend) {
             val address = result.address
             val friend = result.friend
+            val isRequest = friend == null && result.sourceFlags == MagicSearch.Source.Request.toInt()
+            if (!isRequest && contactsList.size + suggestionsList.size >= rowLimit) {
+                cut = true
+                continue
+            }
             if (friend != null) {
                 // Starred friends are processed separately to prevent missing some due to magic search limit
                 if (friend.starred) continue
@@ -527,6 +536,10 @@ abstract class AddressSelectionViewModel
         list.addAll(suggestionsList)
         list.addAll(requestList)
 
+        if (cut) {
+            Log.w("$TAG More than [$rowLimit] contacts and suggestions, user should refine the search")
+            if (currentFilter.isNotEmpty()) showResultsLimitReached.postValue(true)
+        }
         searchInProgress.postValue(false)
         modelsList.postValue(list)
         isEmpty.postValue(list.isEmpty())

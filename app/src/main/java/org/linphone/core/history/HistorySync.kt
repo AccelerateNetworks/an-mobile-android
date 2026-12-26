@@ -64,6 +64,9 @@ class HistorySync(context: Context) {
         // pictures fetched right after the import when auto-download allows it: small images only, newest first
         private const val AUTO_IMAGE_MAX = 5 * 1024 * 1024
         private const val AUTO_IMAGES_PER_SYNC = 50
+
+        // texts in one import from which the conversations are indexed once instead of searched for each new number
+        private const val ROOM_INDEX_MIN_TEXTS = 50
     }
 
     fun interface Listener {
@@ -356,6 +359,13 @@ class HistorySync(context: Context) {
         var liveLogs: List<org.linphone.core.CallLog>? = null
         val rooms = HashMap<String, ChatRoom?>()
         val groupRooms = HashMap<String, ChatRoom?>()
+
+        // rooms (keys of rooms/groupRooms) this import created: nothing was ever sent or received in them, so a text
+        // filed there can only be a copy of another imported one (same id), never of a live message
+        val newRooms = HashSet<String>()
+
+        // user parts of every conversation's peer, for big imports: a number no conversation has needs no search
+        var roomUsers: HashSet<String>? = null
         val seen = HashSet<String>()
         val pictures = ArrayList<Pair<ChatMessage, String>>()
         val started = android.os.SystemClock.elapsedRealtime()
@@ -537,6 +547,7 @@ class HistorySync(context: Context) {
         }
         val domain = local.domain.orEmpty()
         val room: ChatRoom?
+        val roomKey: String
         var sender: Address? = null
         if (!item.isNull("group_id") && item.optString("group_id").isNotEmpty()) {
             // only into the bridged group room live group messages use; none (no conference server) = skip
@@ -551,8 +562,9 @@ class HistorySync(context: Context) {
             room = if (import.groupRooms.containsKey(roomAddress)) {
                 import.groupRooms[roomAddress]
             } else {
-                groupRoom(core, account, domain, roomAddress, item).also { import.groupRooms[roomAddress] = it }
+                groupRoom(core, account, domain, roomAddress, item, import.newRooms).also { import.groupRooms[roomAddress] = it }
             }
+            roomKey = roomAddress
             if (incoming) {
                 val from = item.optString("remote_number").filter { it.isDigit() }
                 sender = if (from.isEmpty()) null else core.interpretUrl("sip:$from@$domain", false)
@@ -569,13 +581,16 @@ class HistorySync(context: Context) {
             room = if (import.rooms.containsKey(key)) {
                 import.rooms[key]
             } else {
-                oneToOneRoom(core, account, peer).also { import.rooms[key] = it }
+                oneToOneRoom(core, account, peer, key, import).also { import.rooms[key] = it }
             }
+            roomKey = key
         }
         if (room == null) {
             import.invalid++
             return
         }
+        // the live-copy check (same text or file a few minutes apart) is a database scan per text: not for new rooms
+        val matchWindow = if (roomKey in import.newRooms) -1 else TEXT_MATCH_WINDOW
         val message = if (isMedia) {
             room.importFileMessage(
                 sender,
@@ -586,10 +601,10 @@ class HistorySync(context: Context) {
                 incoming,
                 time,
                 id,
-                TEXT_MATCH_WINDOW
+                matchWindow
             )
         } else {
-            room.importMessageFrom(sender, text, incoming, time, id, TEXT_MATCH_WINDOW)
+            room.importMessageFrom(sender, text, incoming, time, id, matchWindow)
         }
         if (message != null) {
             import.importedTexts++
@@ -639,7 +654,14 @@ class HistorySync(context: Context) {
      * conference server; the room then syncs with the server like any stored room.
      */
     @WorkerThread
-    private fun groupRoom(core: Core, account: Account, domain: String, roomAddress: String, item: JSONObject): ChatRoom? {
+    private fun groupRoom(
+        core: Core,
+        account: Account,
+        domain: String,
+        roomAddress: String,
+        item: JSONObject,
+        created: MutableSet<String>
+    ): ChatRoom? {
         val confIdOf = Regex(";conf-id=([^;>]+)")
         val confIds = HashSet<String>()
         confIdOf.find(roomAddress)?.let { confIds.add(it.groupValues[1]) }
@@ -661,6 +683,7 @@ class HistorySync(context: Context) {
         val name = if (item.isNull("group_name")) "" else item.optString("group_name").trim()
         val subject = name.ifEmpty { participants.joinToString(", ") { it.username.orEmpty() }.take(120) }
         return core.importGroupChatRoom(account, address, subject, participants.toTypedArray())
+            ?.also { if (it.isEmpty) created.add(roomAddress) }
     }
 
     /**
@@ -668,14 +691,32 @@ class HistorySync(context: Context) {
      * them; created with the app's 1-1 parameters when missing.
      */
     @WorkerThread
-    private fun oneToOneRoom(core: Core, account: Account, peer: Address): ChatRoom? {
+    private fun oneToOneRoom(core: Core, account: Account, peer: Address, key: String, import: Import): ChatRoom? {
         val params = LinphoneUtils.getChatRoomParamsForOneToOneConversationWithAddress(peer) ?: return null
         params.account = account
         params.chatParams?.backend = ChatRoom.Backend.Basic
         params.securityLevel = Conference.SecurityLevel.None
         val participants = arrayOf(peer)
         val local = account.params.identityAddress
-        return LinphoneUtils.searchOneToOneChatRoom(core, params, local, participants)
-            ?: core.createChatRoom(params, participants)
+        // The search walks every conversation (3-5 ms each with 450 of them on a slow phone): for a big import,
+        // skip it for numbers no conversation has. createChatRoom still returns an exact match if there is one.
+        val users = import.roomUsers ?: if (import.texts.size >= ROOM_INDEX_MIN_TEXTS) {
+            HashSet<String>().also { set ->
+                for (room in core.chatRooms) room.peerAddress.username?.let { set.add(it) }
+                import.roomUsers = set
+            }
+        } else {
+            null
+        }
+        val user = peer.username.orEmpty()
+        val found = if (users != null && user !in users) {
+            null
+        } else {
+            LinphoneUtils.searchOneToOneChatRoom(core, params, local, participants)
+        }
+        return found ?: core.createChatRoom(params, participants)?.also {
+            users?.add(user)
+            if (it.isEmpty) import.newRooms.add(key)
+        }
     }
 }

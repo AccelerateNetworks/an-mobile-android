@@ -29,6 +29,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
+import org.linphone.R
 import org.linphone.core.tools.Log
 import org.linphone.databinding.GenericAddParticipantsFragmentBinding
 import org.linphone.ui.main.viewmodel.AddParticipantsViewModel
@@ -91,6 +92,8 @@ class AddParticipantsFragment : GenericAddressPickerFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         viewModel = ViewModelProvider(this)[AddParticipantsViewModel::class.java]
+        // the same screen picks group conversation members (chat graph) and meeting invitees (main graph)
+        if (findNavController().graph.id == R.id.chat_nav_graph) viewModel.forConversation()
 
         postponeEnterTransition()
         super.onViewCreated(view, savedInstanceState)

@@ -38,8 +38,19 @@ class AddParticipantsViewModel
         private const val TAG = "[Add Participants ViewModel]"
     }
 
-    // several numbers typed or pasted at once: one row selects them all for a group
-    override val offersGroupRow = true
+    // Opened from a conversation, the people picked are texted: numbers that can't be texted say why and several
+    // numbers at once get one row. Meeting invitees and call participants are called, as before (forConversation).
+    @Volatile
+    private var conversation = false
+
+    override val textingRules get() = conversation
+
+    override val offersGroupRow get() = conversation
+
+    @UiThread
+    fun forConversation() {
+        conversation = true
+    }
 
     val selectedSipUrisEvent = MutableLiveData<Event<ArrayList<String>>>()
 

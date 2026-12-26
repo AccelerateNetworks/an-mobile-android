@@ -46,6 +46,7 @@ class PresenceBatcher<T>(
 
         /** A friend's subscribe flag (Friend.isSubscribesEnabled). */
         fun isSubscribed(item: T): Boolean
+
         fun setSubscribed(item: T, subscribed: Boolean)
 
         /** Sends what the flags changed (FriendList.updateSubscriptions). */

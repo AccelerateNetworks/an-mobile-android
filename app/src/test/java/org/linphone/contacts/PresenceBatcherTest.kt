@@ -60,6 +60,7 @@ class PresenceBatcherTest {
         override fun isReady() = ready
 
         override fun isSubscribed(item: Int) = flag[item]
+
         override fun setSubscribed(item: Int, subscribed: Boolean) {
             flag[item] = subscribed
         }

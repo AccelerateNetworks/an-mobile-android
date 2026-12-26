@@ -191,6 +191,13 @@ class LinphoneUtils {
             participants: Array<Address>
         ): ChatRoom? {
             val chatRoom = core.searchChatRoom(params, localAddress, null, participants) ?: return null
+            if (params?.chatParams?.backend == ChatRoom.Backend.Basic &&
+                !chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())
+            ) {
+                // A 1-1 conversation an earlier version made on the group chat server: never reuse it
+                Log.w("$TAG Ignoring 1-1 conversation [${chatRoom.peerAddress.asStringUriOnly()}] on the group chat server")
+                return null
+            }
             val peer = participants.firstOrNull() ?: return chatRoom
             return withExactScheme(core, chatRoom, localAddress, peer)
         }
@@ -605,23 +612,14 @@ class LinphoneUtils {
             val chatParams = params.chatParams ?: return null
 
             val sameDomain = address.domain == corePreferences.defaultDomain && address.domain == account.params.domain
-            if (account.params.instantMessagingEncryptionMandatory && sameDomain) {
-                chatParams.backend = ChatRoom.Backend.FlexisipChat
-                params.securityLevel = Conference.SecurityLevel.EndToEnd
-            } else if (!account.params.instantMessagingEncryptionMandatory) {
-                if (isEndToEndEncryptedChatAvailable(coreContext.core)) {
-                    chatParams.backend = ChatRoom.Backend.FlexisipChat
-                    params.securityLevel = Conference.SecurityLevel.EndToEnd
-                } else if (isGroupChatAvailable(coreContext.core)) {
-                    chatParams.backend = ChatRoom.Backend.FlexisipChat
-                    params.securityLevel = Conference.SecurityLevel.None
-                } else {
-                    chatParams.backend = ChatRoom.Backend.Basic
-                    params.securityLevel = Conference.SecurityLevel.None
-                }
-            } else {
+            if (account.params.instantMessagingEncryptionMandatory && !sameDomain) {
                 return null
             }
+            // AN: a 1-1 conversation is always a basic one (a SIP MESSAGE to the PBX), even when a
+            // conference factory is set: the group chat server only does groups, and holds a 1-1
+            // conversation's texts forever. The peer must come from getChatPeerAddress.
+            chatParams.backend = ChatRoom.Backend.Basic
+            params.securityLevel = Conference.SecurityLevel.None
             return params
         }
 

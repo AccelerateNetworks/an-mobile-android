@@ -104,7 +104,9 @@ class SettingsAdvancedFragment : GenericMainFragment() {
 
     override fun onPause() {
         viewModel.updateDeviceName()
-        viewModel.updateRemoteProvisioningUrl()
+        viewModel.updateRemoteProvisioningUrl(
+            leaving = (isRemoving || requireActivity().isFinishing) && !requireActivity().isChangingConfigurations
+        )
 
         super.onPause()
     }

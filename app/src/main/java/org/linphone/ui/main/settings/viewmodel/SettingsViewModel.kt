@@ -1176,8 +1176,13 @@ class SettingsViewModel
     // so it mustn't be saved again when leaving the screen
     private var downloadedRemoteProvisioningInput: String? = null
 
+    /**
+     * [leaving]: the user is done with the screen (not rotating it, or pausing it for another app or a call):
+     * only then is a changed link applied, so a half-typed one is never fetched.
+     */
     @UiThread
-    fun updateRemoteProvisioningUrl() {
+    fun updateRemoteProvisioningUrl(leaving: Boolean) {
+        if (!leaving) return
         coreContext.postOnCoreThread { core ->
             val input = remoteProvisioningUrl.value.orEmpty()
             if (input == downloadedRemoteProvisioningInput) {
@@ -1201,10 +1206,16 @@ class SettingsViewModel
             }
 
             if (url != core.provisioningUri) {
+                downloadedRemoteProvisioningInput = input
+                if (core.callsNb > 0) {
+                    // Applying restarts the Core, which would end the call
+                    Log.i("$TAG Remote provisioning URI changed to [$url] during a call, fetched on next Core start")
+                    coreContext.setRemoteProvisioningUri(url)
+                    return@postOnCoreThread
+                }
                 // Applied now like Download & apply, a link or a QR code: saved for the next Core start only, the
                 // accounts it replaces were never unregistered (their contact is gone before app code runs again)
                 Log.i("$TAG Remote provisioning URI changed to [$url], applying it now")
-                downloadedRemoteProvisioningInput = input
                 coreContext.applyRemoteProvisioning(url)
             }
         }

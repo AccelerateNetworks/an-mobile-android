@@ -45,6 +45,16 @@ class StartCallViewModel
     constructor() : AddressSelectionViewModel() {
     companion object {
         private const val TAG = "[Start Call ViewModel]"
+
+        // a number typed on the keypad: the screen shows about 8 rows and the list narrows with each digit
+        private const val DIGITS_SEARCH_LIMIT = 50
+    }
+
+    @WorkerThread
+    override fun searchLimitFor(filter: String): Int {
+        val limit = super.searchLimitFor(filter)
+        val digits = filter.isNotEmpty() && filter.all { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        return if (digits) minOf(limit, DIGITS_SEARCH_LIMIT) else limit
     }
 
     val title = MutableLiveData<String>()

@@ -19,6 +19,9 @@
  */
 package org.linphone.ui.main.viewmodel
 
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.MutableLiveData
@@ -52,6 +55,10 @@ abstract class AddressSelectionViewModel
     constructor() : DefaultAccountChangedViewModel() {
     companion object {
         private const val TAG = "[Address Selection ViewModel]"
+
+        private const val SEARCH_DEBOUNCE_MS = 150L
+        private const val TYPING_WINDOW_MS = 500L
+        private const val SEARCH_STUCK_MS = 5000L
     }
 
     val multipleSelectionMode = MutableLiveData<Boolean>()
@@ -116,6 +123,15 @@ abstract class AddressSelectionViewModel
     private val magicSearchListener = object : MagicSearchListenerStub() {
         @WorkerThread
         override fun onSearchResultsReceived(magicSearch: MagicSearch) {
+            searchRunningSince = 0L
+            val next = queuedSearch
+            if (next != null) {
+                // typed on while it ran: these results are for an older filter, only the latest is searched
+                queuedSearch = null
+                Log.i("$TAG Magic search contacts available but the filter changed meanwhile, searching [${next.first}]")
+                applyFilter(next.first, next.second)
+                return
+            }
             Log.i("$TAG Magic search contacts available")
             processMagicSearchResults(magicSearch.lastSearch)
         }
@@ -169,6 +185,8 @@ abstract class AddressSelectionViewModel
 
     @UiThread
     override fun onCleared() {
+        pendingSearch?.let { searchHandler.removeCallbacks(it) }
+        pendingSearch = null
         coreContext.postOnCoreThread {
             magicSearch.removeListener(magicSearchListener)
             coreContext.contactsManager.removeListener(contactsListener)
@@ -272,21 +290,62 @@ abstract class AddressSelectionViewModel
         }
     }
 
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var lastSearchAskedAt = 0L
+    private var pendingSearch: Runnable? = null
+
+    /**
+     * Each search holds the core thread (about 300 ms with 100 call logs, seconds with thousands), and typing a
+     * number on the keypad asked for one per digit. The first digit after a pause ([TYPING_WINDOW_MS]) is searched
+     * at once; digits typed in a row are searched [SEARCH_DEBOUNCE_MS] after the last one, and a search asked while
+     * one still runs waits for it, then only the latest filter is searched.
+     */
     @UiThread
     fun applyFilter(filter: String) {
-        coreContext.postOnCoreThread {
-            applyFilter(
-                filter,
-                magicSearchSourceFlags
-            )
+        pendingSearch?.let { searchHandler.removeCallbacks(it) }
+        pendingSearch = null
+        val now = SystemClock.uptimeMillis()
+        val typing = now - lastSearchAskedAt < TYPING_WINDOW_MS
+        lastSearchAskedAt = now
+        val search = Runnable {
+            pendingSearch = null
+            coreContext.postOnCoreThread {
+                applyFilter(
+                    filter,
+                    magicSearchSourceFlags
+                )
+            }
+        }
+        if (typing && filter.isNotEmpty()) {
+            pendingSearch = search
+            searchHandler.postDelayed(search, SEARCH_DEBOUNCE_MS)
+        } else {
+            search.run()
         }
     }
+
+    /** The most results asked for [filter]; each one is turned into a list item on the core thread. */
+    @WorkerThread
+    protected open fun searchLimitFor(filter: String): Int = corePreferences.magicSearchResultsLimit
+
+    // core thread only: when the running search started (0 = none), and the filter asked for while it runs
+    private var searchRunningSince = 0L
+    private var queuedSearch: Pair<String, Int>? = null
 
     @WorkerThread
     private fun applyFilter(
         filter: String,
         sources: Int
     ) {
+        val now = SystemClock.uptimeMillis()
+        if (searchRunningSince != 0L && now - searchRunningSince < SEARCH_STUCK_MS) {
+            queuedSearch = Pair(filter, sources)
+            return
+        }
+        queuedSearch = null
+        searchRunningSince = now
+        val limit = searchLimitFor(filter)
+        if (magicSearch.searchLimit != limit) magicSearch.searchLimit = limit
         if (previousFilter.isNotEmpty() && (
             previousFilter.length > filter.length ||
                 (previousFilter.length == filter.length && previousFilter != filter)
@@ -314,6 +373,7 @@ abstract class AddressSelectionViewModel
     @WorkerThread
     private fun processMagicSearchResults(results: Array<SearchResult>) {
         Log.i("$TAG Processing [${results.size}] results")
+        val t0 = SystemClock.uptimeMillis()
 
         val conversationsList = if (!skipConversation) {
             getConversationsList(currentFilter)
@@ -321,6 +381,7 @@ abstract class AddressSelectionViewModel
             arrayListOf()
         }
 
+        val t1 = SystemClock.uptimeMillis()
         val defaultAccountAddress = coreContext.core.defaultAccount?.params?.identityAddress
 
         val favoritesList = arrayListOf<ConversationContactOrSuggestionModel>()
@@ -354,6 +415,7 @@ abstract class AddressSelectionViewModel
             }
         }
 
+        val t2 = SystemClock.uptimeMillis()
         val contactsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val suggestionsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val requestList = arrayListOf<ConversationContactOrSuggestionModel>()
@@ -433,7 +495,7 @@ abstract class AddressSelectionViewModel
         modelsList.postValue(list)
         isEmpty.postValue(list.isEmpty())
         Log.i(
-            "$TAG Processed [${results.size}] results: [${conversationsList.size}] conversations, [${favoritesList.size}] favorites, [${contactsList.size}] contacts and [${suggestionsList.size}] suggestions"
+            "$TAG Processed [${results.size}] results: [${conversationsList.size}] conversations, [${favoritesList.size}] favorites, [${contactsList.size}] contacts and [${suggestionsList.size}] suggestions in [${SystemClock.uptimeMillis() - t0}] ms (conversations [${t1 - t0}] ms, favorites [${t2 - t1}] ms)"
         )
     }
 

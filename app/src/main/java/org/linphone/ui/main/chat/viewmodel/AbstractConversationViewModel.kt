@@ -30,6 +30,7 @@ import org.linphone.core.Address
 import org.linphone.core.ChatRoom
 import org.linphone.core.Conference
 import org.linphone.core.ConferenceListenerStub
+import org.linphone.core.Core
 import org.linphone.core.MediaDirection
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
@@ -85,58 +86,72 @@ abstract class AbstractConversationViewModel : GenericViewModel() {
     @UiThread
     fun findChatRoom(room: ChatRoom?, conversationId: String) {
         coreContext.postOnCoreThread { core ->
-            Log.i("$TAG Looking for conversation with conversation ID [$conversationId]")
-            if (room != null && ::chatRoom.isInitialized && chatRoom == room) {
-                Log.i("$TAG Conversation object already in memory, skipping")
+            // An old 1-1 conversation on the group chat server opens its number's basic conversation instead
+            val found = room ?: conversationId.takeIf { it.isNotEmpty() }?.let { core.searchChatRoomByIdentifier(it) }
+            val basic = found?.takeIf { LinphoneUtils.isLegacyOneToOne(it) }?.let {
+                LinphoneUtils.getBasicRoomForLegacyOneToOne(core, it)
+            }
+            if (basic != null) {
+                findChatRoomOnCore(core, basic, LinphoneUtils.getConversationId(basic))
+            } else {
+                findChatRoomOnCore(core, room, conversationId)
+            }
+        }
+    }
+
+    @WorkerThread
+    private fun findChatRoomOnCore(core: Core, room: ChatRoom?, conversationId: String) {
+        Log.i("$TAG Looking for conversation with conversation ID [$conversationId]")
+        if (room != null && ::chatRoom.isInitialized && chatRoom == room) {
+            Log.i("$TAG Conversation object already in memory, skipping")
+
+            this@AbstractConversationViewModel.conversationId = conversationId
+            beforeNotifyingChatRoomFound(sameOne = true)
+            chatRoomFoundEvent.postValue(Event(true))
+            afterNotifyingChatRoomFound(sameOne = true)
+
+            return
+        }
+
+        if (room != null && (!::chatRoom.isInitialized || chatRoom != room)) {
+            if (conversationId == LinphoneUtils.getConversationId(room)) {
+                Log.i("$TAG Conversation object available in sharedViewModel, using it")
+                chatRoom = room
 
                 this@AbstractConversationViewModel.conversationId = conversationId
-                beforeNotifyingChatRoomFound(sameOne = true)
+                beforeNotifyingChatRoomFound(sameOne = false)
                 chatRoomFoundEvent.postValue(Event(true))
-                afterNotifyingChatRoomFound(sameOne = true)
+                afterNotifyingChatRoomFound(sameOne = false)
 
-                return@postOnCoreThread
+                return
             }
+        }
 
-            if (room != null && (!::chatRoom.isInitialized || chatRoom != room)) {
-                if (conversationId == LinphoneUtils.getConversationId(room)) {
-                    Log.i("$TAG Conversation object available in sharedViewModel, using it")
-                    chatRoom = room
+        if (conversationId.isNotEmpty()) {
+            Log.i("$TAG Searching for conversation in Core using local & peer SIP addresses")
+            val found = core.searchChatRoomByIdentifier(conversationId)
+            if (found != null) {
+                this@AbstractConversationViewModel.conversationId = conversationId
+                if (::chatRoom.isInitialized && chatRoom == found) {
+                    Log.i("$TAG Conversation object already in memory, keeping it")
+                    beforeNotifyingChatRoomFound(sameOne = true)
+                    chatRoomFoundEvent.postValue(Event(true))
+                    afterNotifyingChatRoomFound(sameOne = true)
+                } else {
+                    chatRoom = found
+                    Log.i("$TAG Found conversation in Core, using it")
 
-                    this@AbstractConversationViewModel.conversationId = conversationId
                     beforeNotifyingChatRoomFound(sameOne = false)
                     chatRoomFoundEvent.postValue(Event(true))
                     afterNotifyingChatRoomFound(sameOne = false)
-
-                    return@postOnCoreThread
-                }
-            }
-
-            if (conversationId.isNotEmpty()) {
-                Log.i("$TAG Searching for conversation in Core using local & peer SIP addresses")
-                val found = core.searchChatRoomByIdentifier(conversationId)
-                if (found != null) {
-                    this@AbstractConversationViewModel.conversationId = conversationId
-                    if (::chatRoom.isInitialized && chatRoom == found) {
-                        Log.i("$TAG Conversation object already in memory, keeping it")
-                        beforeNotifyingChatRoomFound(sameOne = true)
-                        chatRoomFoundEvent.postValue(Event(true))
-                        afterNotifyingChatRoomFound(sameOne = true)
-                    } else {
-                        chatRoom = found
-                        Log.i("$TAG Found conversation in Core, using it")
-
-                        beforeNotifyingChatRoomFound(sameOne = false)
-                        chatRoomFoundEvent.postValue(Event(true))
-                        afterNotifyingChatRoomFound(sameOne = false)
-                    }
-                } else {
-                    Log.e("$TAG Failed to find conversation given local & remote addresses!")
-                    chatRoomFoundEvent.postValue(Event(false))
                 }
             } else {
-                Log.e("$TAG Failed to parse local or remote SIP URI as Address!")
+                Log.e("$TAG Failed to find conversation given local & remote addresses!")
                 chatRoomFoundEvent.postValue(Event(false))
             }
+        } else {
+            Log.e("$TAG Failed to parse local or remote SIP URI as Address!")
+            chatRoomFoundEvent.postValue(Event(false))
         }
     }
 

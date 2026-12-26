@@ -798,6 +798,77 @@ class LinphoneUtils {
             return !oneToOne && conference
         }
 
+        /** A 1-1 conversation an earlier version made on the group chat server, see [LegacyOneToOneRooms]. */
+        @WorkerThread
+        fun isLegacyOneToOne(chatRoom: ChatRoom): Boolean {
+            return LegacyOneToOneRooms.isLegacy(chatRoom.capabilities)
+        }
+
+        /** The other participant of a legacy 1-1 conversation: its peer is the group chat server's address. */
+        @WorkerThread
+        private fun getLegacyOneToOneParticipant(chatRoom: ChatRoom): Address? {
+            val local = chatRoom.localAddress
+            return chatRoom.participants.map { it.address }.firstOrNull { !it.weakEqual(local) }
+        }
+
+        /** The number or extension a 1-1 conversation is with, as PbxNumberForm.key; null for groups. */
+        @WorkerThread
+        private fun getOneToOneKey(chatRoom: ChatRoom, legacy: Boolean): String? {
+            val address: Address = when {
+                legacy -> getLegacyOneToOneParticipant(chatRoom)
+                chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt()) -> chatRoom.peerAddress
+                else -> null
+            } ?: return null
+            val username = address.username ?: return null
+            val account = chatRoom.account ?: getDefaultAccount()
+            return PbxNumberForm.key(username, address.domain, account?.params?.internationalPrefix)
+        }
+
+        /** The legacy 1-1 conversations of [chatRooms] to leave out of a list, see [LegacyOneToOneRooms.hidden]. */
+        @WorkerThread
+        fun getHiddenLegacyOneToOneRooms(chatRooms: List<ChatRoom>): Set<ChatRoom> {
+            if (chatRooms.none { isLegacyOneToOne(it) }) return emptySet()
+            val rooms = chatRooms.map { room ->
+                val legacy = isLegacyOneToOne(room)
+                LegacyOneToOneRooms.Room(
+                    room,
+                    legacy,
+                    getOneToOneKey(room, legacy),
+                    { room.lastMessageInHistory != null },
+                    room.lastUpdateTime
+                )
+            }
+            return LegacyOneToOneRooms.hidden(rooms)
+        }
+
+        /** Whether [chatRoom] is a basic 1-1 conversation with texts and [legacy] one for the same number. */
+        @WorkerThread
+        fun replacesLegacyOneToOne(chatRoom: ChatRoom, legacy: ChatRoom): Boolean {
+            if (!isLegacyOneToOne(legacy) || isLegacyOneToOne(chatRoom)) return false
+            val key = getOneToOneKey(chatRoom, false) ?: return false
+            return key == getOneToOneKey(legacy, true) && chatRoom.lastMessageInHistory != null
+        }
+
+        /**
+         * The basic 1-1 conversation to use for a legacy one: found, or created (empty) for its other
+         * participant in the PBX form. Null if it has no participant or the account can't chat with it.
+         */
+        @WorkerThread
+        fun getBasicRoomForLegacyOneToOne(core: Core, legacy: ChatRoom): ChatRoom? {
+            val address = getLegacyOneToOneParticipant(legacy) ?: return null
+            val account = legacy.account ?: getDefaultAccount() ?: return null
+            val params = getChatRoomParamsForOneToOneConversationWithAddress(address) ?: return null
+            params.account = account
+            val participants = arrayOf(getChatPeerAddress(address, account))
+            val local = account.params.identityAddress
+            val room = searchOneToOneChatRoom(core, params, local, participants)
+                ?: core.createChatRoom(params, participants)
+            Log.i(
+                "$TAG Using [${room?.let { getConversationId(it) }}] for 1-1 conversation [${getConversationId(legacy)}] on the group chat server"
+            )
+            return room
+        }
+
         @WorkerThread
         fun getRecordingFilePathForAddress(address: Address): String {
             val extension = if (corePreferences.callRecordingUseSmffFormat) {

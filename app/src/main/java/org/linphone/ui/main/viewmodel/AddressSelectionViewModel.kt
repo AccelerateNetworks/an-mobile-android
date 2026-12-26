@@ -555,7 +555,11 @@ abstract class AddressSelectionViewModel
     @WorkerThread
     private fun getConversationsList(filter: String): ArrayList<ConversationContactOrSuggestionModel> {
         val conversationsList = arrayListOf<ConversationContactOrSuggestionModel>()
-        for (chatRoom in LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty()) {
+        val chatRooms = LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList()
+        val hiddenLegacyRooms = LinphoneUtils.getHiddenLegacyOneToOneRooms(chatRooms)
+        for (chatRoom in chatRooms) {
+            // An old 1-1 conversation on the group chat server whose number has a conversation
+            if (chatRoom in hiddenLegacyRooms) continue
             // Do not list conversations in which we can't send a message
             val isBasic = chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())
             if (chatRoom.isReadOnly || (!isBasic && chatRoom.participants.isEmpty())) continue

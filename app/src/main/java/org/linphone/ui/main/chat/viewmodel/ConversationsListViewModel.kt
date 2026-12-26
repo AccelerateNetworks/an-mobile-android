@@ -259,7 +259,7 @@ class ConversationsListViewModel
         } else {
             account?.filterChatRooms(filter)
         }
-        for (chatRoom in chatRooms.orEmpty()) {
+        for (chatRoom in withoutHiddenLegacyRooms(chatRooms.orEmpty().toList())) {
             val model = ConversationModel(chatRoom)
             list.add(ConversationModelWrapper(model))
         }
@@ -282,7 +282,7 @@ class ConversationsListViewModel
     private fun buildChatRoomsList(generation: Int) {
         val previous = conversations.value.orEmpty()
         if (previous.isEmpty()) fetchInProgress.postValue(true)
-        val chatRooms = LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList()
+        val chatRooms = withoutHiddenLegacyRooms(LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList())
         val built = ArrayList<ConversationModelWrapper>()
         building = built
         CoreThreadBatches.run(
@@ -314,7 +314,7 @@ class ConversationsListViewModel
         val byId = HashMap<String, ConversationModelWrapper>()
         for (model in list) model.conversationModel?.let { byId[it.id] = model }
         val newList = arrayListOf<ConversationModelWrapper>()
-        for (chatRoom in LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty()) {
+        for (chatRoom in withoutHiddenLegacyRooms(LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList())) {
             val id = LinphoneUtils.getConversationId(chatRoom)
             newList.add(byId.remove(id) ?: ConversationModelWrapper(ConversationModel(chatRoom)))
         }
@@ -362,6 +362,18 @@ class ConversationsListViewModel
             Log.w("$TAG Created chat room with identifier [$identifier] is already in the list, skipping")
             return
         }
+        val hasReplacement = LinphoneUtils.isLegacyOneToOne(chatRoom) &&
+            currentList.any { model ->
+                model.conversationModel?.chatRoom?.let { LinphoneUtils.replacesLegacyOneToOne(it, chatRoom) } == true
+            }
+        if (hasReplacement) {
+            Log.i("$TAG Not adding 1-1 conversation [$identifier] on the group chat server, its number has a conversation")
+            return
+        }
+        // The first text in a number's basic conversation replaces its old conversation on the group chat server
+        val replaced = currentList.filter { model ->
+            model.conversationModel?.chatRoom?.let { LinphoneUtils.replacesLegacyOneToOne(chatRoom, it) } == true
+        }
 
         if (currentFilter.isNotEmpty()) {
             val filteredRooms = defaultAccount.filterChatRooms(currentFilter)
@@ -375,8 +387,22 @@ class ConversationsListViewModel
         val model = ConversationModel(chatRoom)
         newList.add(ConversationModelWrapper(model))
         newList.addAll(currentList)
+        for (old in replaced) {
+            Log.i("$TAG Hiding 1-1 conversation [${old.conversationModel?.id}] on the group chat server, replaced by [$identifier]")
+            newList.remove(old)
+            old.destroy()
+        }
         Log.i("$TAG Adding chat room with identifier [$identifier] to list")
         conversations.postValue(newList)
+    }
+
+    /** Leaves out the old 1-1 conversations on the group chat server whose number has a conversation. */
+    @WorkerThread
+    private fun withoutHiddenLegacyRooms(chatRooms: List<ChatRoom>): List<ChatRoom> {
+        val hidden = LinphoneUtils.getHiddenLegacyOneToOneRooms(chatRooms)
+        if (hidden.isEmpty()) return chatRooms
+        Log.i("$TAG Hiding [${hidden.size}] 1-1 conversation(s) on the group chat server, their numbers have a conversation")
+        return chatRooms.filter { it !in hidden }
     }
 
     @WorkerThread

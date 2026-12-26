@@ -76,7 +76,9 @@ class ConversationsListViewModel
     private var building: List<ConversationModelWrapper>? = null
     private var changedWhileBuilding = false
 
-    private val magicSearch = coreContext.core.createMagicSearch()
+    // Created on the core thread: on the main thread the call waits for whatever the core thread is doing (the
+    // whole Core start, ~3 s with a 1,000-entry directory), as the SDK's Java wrapper locks the Core object
+    private lateinit var magicSearch: MagicSearch
 
     private val magicSearchListener = object : MagicSearchListenerStub() {
         @WorkerThread
@@ -195,6 +197,7 @@ class ConversationsListViewModel
             coreContext.contactsManager.addListener(contactsListener)
             core.addListener(coreListener)
             coreContext.historySync.addListener(historyImportListener)
+            magicSearch = core.createMagicSearch()
             magicSearch.addListener(magicSearchListener)
 
             computeChatRoomsList(currentFilter)

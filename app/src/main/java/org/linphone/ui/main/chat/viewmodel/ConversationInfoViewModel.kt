@@ -63,6 +63,10 @@ class ConversationInfoViewModel
 
     val subject = MutableLiveData<String>()
 
+    /** The subject as set on the group, which the edit dialog starts from ([subject] is the title shown). */
+    @Volatile
+    var subjectAsSet = ""
+
     val sipUri = MutableLiveData<String>()
 
     val formattedSubtitle = MutableLiveData<String>("")
@@ -118,6 +122,8 @@ class ConversationInfoViewModel
             showFormattedGreenToast(message, R.drawable.user_circle_plus)
 
             computeParticipantsList()
+            // a group named after its numbers shows the numbers of its members
+            subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
             infoChangedEvent.postValue(Event(true))
         }
 
@@ -131,6 +137,8 @@ class ConversationInfoViewModel
             showFormattedGreenToast(message, R.drawable.user_circle_minus)
 
             computeParticipantsList()
+            // a group named after its numbers shows the numbers of its members
+            subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
             infoChangedEvent.postValue(Event(true))
         }
 
@@ -182,7 +190,8 @@ class ConversationInfoViewModel
             )
             showGreenToast(R.string.conversation_subject_changed_toast, R.drawable.check)
 
-            subject.postValue(chatRoom.subjectUtf8)
+            subjectAsSet = chatRoom.subjectUtf8.orEmpty()
+            subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
             computeParticipantsList()
             infoChangedEvent.postValue(Event(true))
         }
@@ -483,7 +492,8 @@ class ConversationInfoViewModel
     @WorkerThread
     private fun configureChatRoom() {
         val conversationSubject = chatRoom.subjectUtf8.orEmpty()
-        subject.postValue(conversationSubject)
+        subjectAsSet = conversationSubject
+        subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
         val conversationAddress = chatRoom.peerAddress.asStringUriOnly()
         peerSipUri.postValue(conversationAddress)
         Log.i("$TAG Configuring conversation with subject [$conversationSubject] and SIP address [$conversationAddress]")

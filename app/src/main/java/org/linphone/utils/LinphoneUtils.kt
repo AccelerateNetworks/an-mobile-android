@@ -154,6 +154,14 @@ class LinphoneUtils {
          * half. Applied whether or not the account adds the international prefix, so a 10-digit
          * number typed with the prefix setting off doesn't start a conversation of its own.
          */
+
+        /** The subject shown for a group: one made only of phone numbers reads (206) 209-8768, see [GroupTitle]. */
+        @WorkerThread
+        fun getGroupTitle(chatRoom: ChatRoom): String {
+            val subject = chatRoom.subjectUtf8.orEmpty()
+            return GroupTitle.display(subject, chatRoom.participants.mapNotNull { it.address.username })
+        }
+
         @WorkerThread
         fun getChatPeerAddress(address: Address, account: Account? = null, quiet: Boolean = false): Address {
             val chatAccount = account ?: getDefaultAccount() ?: return address

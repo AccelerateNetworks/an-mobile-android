@@ -104,7 +104,7 @@ class ConversationModel
         override fun onStateChanged(chatRoom: ChatRoom, newState: ChatRoom.State?) {
             Log.i("$TAG Conversation state changed [${chatRoom.state}]")
             if (chatRoom.state == ChatRoom.State.Created) {
-                subject.postValue(chatRoom.subjectUtf8)
+                subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
                 computeParticipants()
             } else if (chatRoom.state == ChatRoom.State.Deleted) {
                 Log.i("$TAG Conversation [$id] has been deleted")
@@ -116,7 +116,7 @@ class ConversationModel
         override fun onConferenceJoined(chatRoom: ChatRoom, eventLog: EventLog) {
             // This is required as a Created chat room may not have the participants list yet
             Log.i("$TAG Conversation has been joined")
-            subject.postValue(chatRoom.subjectUtf8)
+            subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
             computeParticipants()
         }
 
@@ -160,7 +160,7 @@ class ConversationModel
         @WorkerThread
         override fun onSubjectChanged(chatRoom: ChatRoom, eventLog: EventLog) {
             Log.i("$TAG Conversation subject changed [${chatRoom.subjectUtf8}]")
-            subject.postValue(chatRoom.subjectUtf8)
+            subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
             computeParticipants()
         }
 
@@ -204,7 +204,7 @@ class ConversationModel
         chatRoom.addListener(chatRoomListener)
 
         computeComposingLabel()
-        subject.postValue(chatRoom.subjectUtf8)
+        subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
         computeParticipants()
 
         isMuted.postValue(chatRoom.muted)

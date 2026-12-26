@@ -103,6 +103,13 @@ object PhoneEntry {
     // an extension, a short code or a SIP username given as a link recipient
     private val SHORT = Regex("^[A-Za-z0-9._-]{1,32}$")
 
+    /** A text that is one US or Canada number and nothing else ("+1 206-209-8768"), as 1NXXNXXXXXX; else null. */
+    fun bareNumber(input: String): String? {
+        val text = clean(input).trim()
+        if (text.isEmpty() || !text.all { it.isDigit() || it in "+-.() " }) return null
+        return (parse(text) as? Result.Numbers)?.numbers?.singleOrNull()
+    }
+
     /** Unicode clean-up: full-width digits and plus to ASCII, invisible marks dropped, dashes and spaces unified. */
     fun clean(input: String): String {
         val nfkc = Normalizer.normalize(input, Normalizer.Form.NFKC)

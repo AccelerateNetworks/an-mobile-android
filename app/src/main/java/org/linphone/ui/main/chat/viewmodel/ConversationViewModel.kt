@@ -678,7 +678,7 @@ class ConversationViewModel
 
         checkIfConversationShouldBeDisabledForSecurityReasons()
 
-        subject.postValue(chatRoom.subjectUtf8)
+        subject.postValue(LinphoneUtils.getGroupTitle(chatRoom))
 
         computeParticipantsInfo()
 

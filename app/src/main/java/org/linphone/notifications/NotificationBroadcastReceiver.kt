@@ -158,7 +158,15 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
                 .let { resolved ->
                     if (resolved != remoteSipAddress) core.interpretUrl(resolved, false) ?: remoteAddress else remoteAddress
                 }
-            val room = LinphoneUtils.searchChatRoomByPeer(core, localAddress, resolvedRemoteAddress)
+            val found = LinphoneUtils.searchChatRoomByPeer(core, localAddress, resolvedRemoteAddress)
+            // A reply to an old 1-1 conversation on the group chat server goes to its number's basic one
+            val room = if (found != null && action == NotificationsManager.INTENT_REPLY_MESSAGE_NOTIF_ACTION &&
+                LinphoneUtils.isLegacyOneToOne(found)
+            ) {
+                LinphoneUtils.getBasicRoomForLegacyOneToOne(core, found) ?: found
+            } else {
+                found
+            }
             if (room == null) {
                 Log.e(
                     "$TAG Couldn't find conversation for remote address [$remoteSipAddress] and local address [$localIdentity]"

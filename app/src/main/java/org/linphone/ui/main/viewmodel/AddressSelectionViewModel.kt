@@ -429,24 +429,31 @@ abstract class AddressSelectionViewModel
         var contactKeys: Set<String>? = null
         // Results come sorted by name, contacts and plain addresses mixed: take the keys from every contact found,
         // not only from those already listed when the first plain address comes
+        // Each result's friend is read once: with a large directory there are thousands of results
+        val request = results.lastOrNull()?.takeIf { it.sourceFlags == MagicSearch.Source.Request.toInt() }
+        val withFriend = ArrayList<Pair<SearchResult, Friend?>>()
+        val withoutFriend = ArrayList<Pair<SearchResult, Friend?>>()
+        for (result in results) {
+            if (result === request) continue
+            val friend = result.friend
+            if (friend != null) withFriend.add(Pair(result, friend)) else withoutFriend.add(Pair(result, null))
+        }
         val keysOfContacts = {
             contactKeys ?: contactKeysOf(
-                results.mapNotNull { it.friend } + favoritesList.mapNotNull { it.friend },
+                withFriend.mapNotNull { it.second } + favoritesList.mapNotNull { it.friend },
                 countryCode
             ).also { contactKeys = it }
         }
 
-        // Contacts first, then the history numbers, up to rowLimit rows; the typed number's own row is always kept
-        val (withFriend, withoutFriend) = results.partition { it.friend != null }
+        // Contacts first, then the history numbers, up to rowLimit rows; the typed number's own row (the SDK adds
+        // it last) is always kept
         var cut = false
-        for (result in withFriend + withoutFriend) {
-            val address = result.address
-            val friend = result.friend
-            val isRequest = friend == null && result.sourceFlags == MagicSearch.Source.Request.toInt()
-            if (!isRequest && contactsList.size + suggestionsList.size >= rowLimit) {
+        for ((result, friend) in withFriend + withoutFriend + listOfNotNull(request?.let { Pair(it, null) })) {
+            if (result !== request && contactsList.size + suggestionsList.size >= rowLimit) {
                 cut = true
                 continue
             }
+            val address = result.address
             if (friend != null) {
                 // Starred friends are processed separately to prevent missing some due to magic search limit
                 if (friend.starred) continue

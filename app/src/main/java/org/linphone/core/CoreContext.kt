@@ -827,6 +827,7 @@ class CoreContext
         corePreferences.config.setInt("sip", "auto_net_state_mon", if (ownNetworkMonitor) 0 else 1)
 
         core = Factory.instance().createCoreWithConfig(corePreferences.config, context)
+        runReadyCallbacks()
         if (ownNetworkMonitor) {
             networkMonitor = NetworkReachabilityMonitor(context, core, coreThread)
         }
@@ -1168,6 +1169,32 @@ class CoreContext
     @AnyThread
     fun isReady(): Boolean {
         return ::core.isInitialized
+    }
+
+    private val readyLock = Any()
+    private val readyCallbacks = ArrayList<() -> Unit>()
+
+    /**
+     * Runs [callback] on the main thread once the Core object exists ([isReady]): posted right away when it already
+     * does. Use it instead of waiting for the Core on the main thread.
+     */
+    @AnyThread
+    fun runWhenReady(@UiThread callback: () -> Unit) {
+        synchronized(readyLock) {
+            if (!isReady()) {
+                readyCallbacks.add(callback)
+                return
+            }
+        }
+        postOnMainThread(callback)
+    }
+
+    @WorkerThread
+    private fun runReadyCallbacks() {
+        val callbacks = synchronized(readyLock) {
+            ArrayList(readyCallbacks).also { readyCallbacks.clear() }
+        }
+        for (callback in callbacks) postOnMainThread(callback)
     }
 
     @AnyThread

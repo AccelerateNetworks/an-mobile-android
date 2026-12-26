@@ -45,6 +45,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.databinding.DataBindingUtil
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
@@ -106,6 +107,9 @@ class MainActivity : GenericActivity() {
 
     private var navigatedToDefaultFragment = false
 
+    // false until the part of onCreate that needs the Core object ran
+    private var created = false
+
     // Core thread only. WelcomeActivity ends by starting the Assistant itself.
     private var welcomeStarted = false
 
@@ -157,7 +161,7 @@ class MainActivity : GenericActivity() {
     @SuppressLint("InlinedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must be done before the setContentView
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
 
         val sw600dpLand = resources.configuration.smallestScreenWidthDp >= 600 &&
                 resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -175,6 +179,35 @@ class MainActivity : GenericActivity() {
 
         super.onCreate(savedInstanceState)
 
+        if (coreContext.isReady()) {
+            finishCreate()
+        } else if (savedInstanceState != null) {
+            // Restored after the process died: the restored fragments need their views now, so wait for the Core
+            // here (about 0.25 s on a slow phone). A launch never waits: see below.
+            val coreWaitStarted = SystemClock.elapsedRealtime()
+            while (!coreContext.isReady()) {
+                Thread.sleep(5)
+            }
+            Log.i("$TAG Restoring: waited [${SystemClock.elapsedRealtime() - coreWaitStarted}] ms for the Core to be created")
+            finishCreate()
+        } else {
+            // Everything below needs the Core object, created on the core thread just after the process started:
+            // keep the splash screen up and build the screen once it exists, instead of holding the main thread
+            val coreWaitStarted = SystemClock.elapsedRealtime()
+            splashScreen.setKeepOnScreenCondition { !created }
+            coreContext.runWhenReady {
+                if (isFinishing || isDestroyed) return@runWhenReady
+                Log.i("$TAG Core created [${SystemClock.elapsedRealtime() - coreWaitStarted}] ms after onCreate, building the screen")
+                finishCreate()
+                postCreate(null)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume()
+            }
+        }
+    }
+
+    /** The part of onCreate that needs the Core object. */
+    private fun finishCreate() {
+        created = true
         binding = DataBindingUtil.setContentView(this, R.layout.main_activity)
         binding.lifecycleOwner = this
         setUpToastsArea(binding.toastsArea)
@@ -198,14 +231,6 @@ class MainActivity : GenericActivity() {
             v.updatePadding(insets.left, insets.top, insets.right, insets.bottom)
             WindowInsetsCompat.CONSUMED
         }
-
-        // Everything below needs the Core object, created on the Core thread in about 0.25 s on a slow phone
-        // when the process was just started: polled finely, so the screen waits no longer than that
-        val coreWaitStarted = SystemClock.elapsedRealtime()
-        while (!coreContext.isReady()) {
-            Thread.sleep(5)
-        }
-        Log.i("$TAG Waited [${SystemClock.elapsedRealtime() - coreWaitStarted}] ms for the Core to be created")
 
         viewModel = run {
             ViewModelProvider(this)[MainViewModel::class.java]
@@ -439,7 +464,11 @@ class MainActivity : GenericActivity() {
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
+        // when the screen waits for the Core, finishCreate() runs this part itself
+        if (created) postCreate(savedInstanceState)
+    }
 
+    private fun postCreate(savedInstanceState: Bundle?) {
         goToLatestVisitedFragment()
 
         // We don't want that intent to be handled upon rotation
@@ -450,6 +479,10 @@ class MainActivity : GenericActivity() {
     }
 
     override fun onPause() {
+        if (!created) {
+            super.onPause()
+            return
+        }
         viewModel.enableAccountMonitoring(false)
 
         currentlyDisplayedAuthDialog?.dismiss()
@@ -482,7 +515,11 @@ class MainActivity : GenericActivity() {
 
     override fun onResume() {
         super.onResume()
+        // when the screen waits for the Core, finishCreate() runs this part itself
+        if (created) resume()
+    }
 
+    private fun resume() {
         viewModel.enableAccountMonitoring(true)
         coreContext.postOnCoreThread { core ->
             if (welcomeStarted) {
@@ -510,6 +547,12 @@ class MainActivity : GenericActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!created) {
+            // handled with the screen, once the Core exists
+            Log.d("$TAG Keeping new intent until the Core exists")
+            setIntent(intent)
+            return
+        }
         Log.d("$TAG Handling new intent")
         handleIntent(intent)
     }

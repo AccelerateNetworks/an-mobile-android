@@ -362,6 +362,10 @@ class ConversationsListViewModel
             Log.w("$TAG Created chat room with identifier [$identifier] is already in the list, skipping")
             return
         }
+        if (LinphoneUtils.isAbandoned(chatRoom, LinphoneUtils.getAbandonedChatRoomKeys())) {
+            Log.i("$TAG Not adding conversation [$identifier], the app gave up on it")
+            return
+        }
         val hasReplacement = LinphoneUtils.isLegacyOneToOne(chatRoom) &&
             currentList.any { model ->
                 model.conversationModel?.chatRoom?.let { LinphoneUtils.replacesLegacyOneToOne(it, chatRoom) } == true
@@ -396,13 +400,20 @@ class ConversationsListViewModel
         conversations.postValue(newList)
     }
 
-    /** Leaves out the old 1-1 conversations on the group chat server whose number has a conversation. */
+    /**
+     * Leaves out the old 1-1 conversations on the group chat server whose number has a conversation, and the
+     * conversations the app gave up on (abandoned list) that the SDK still keeps.
+     */
     @WorkerThread
     private fun withoutHiddenLegacyRooms(chatRooms: List<ChatRoom>): List<ChatRoom> {
         val hidden = LinphoneUtils.getHiddenLegacyOneToOneRooms(chatRooms)
-        if (hidden.isEmpty()) return chatRooms
-        Log.i("$TAG Hiding [${hidden.size}] 1-1 conversation(s) on the group chat server, their numbers have a conversation")
-        return chatRooms.filter { it !in hidden }
+        val abandoned = LinphoneUtils.getAbandonedChatRoomKeys()
+        if (hidden.isEmpty() && abandoned.isEmpty()) return chatRooms
+        val visible = chatRooms.filter { it !in hidden && !LinphoneUtils.isAbandoned(it, abandoned) }
+        if (visible.size != chatRooms.size) {
+            Log.i("$TAG Hiding [${chatRooms.size - visible.size}] old or abandoned conversation(s) on the group chat server")
+        }
+        return visible
     }
 
     @WorkerThread

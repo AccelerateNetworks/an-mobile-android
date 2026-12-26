@@ -557,9 +557,10 @@ abstract class AddressSelectionViewModel
         val conversationsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val chatRooms = LinphoneUtils.getDefaultAccount()?.chatRooms.orEmpty().toList()
         val hiddenLegacyRooms = LinphoneUtils.getHiddenLegacyOneToOneRooms(chatRooms)
+        val abandoned = LinphoneUtils.getAbandonedChatRoomKeys()
         for (chatRoom in chatRooms) {
-            // An old 1-1 conversation on the group chat server whose number has a conversation
-            if (chatRoom in hiddenLegacyRooms) continue
+            // An old 1-1 conversation on the group chat server whose number has a conversation, or one the app gave up on
+            if (chatRoom in hiddenLegacyRooms || LinphoneUtils.isAbandoned(chatRoom, abandoned)) continue
             // Do not list conversations in which we can't send a message
             val isBasic = chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())
             if (chatRoom.isReadOnly || (!isBasic && chatRoom.participants.isEmpty())) continue

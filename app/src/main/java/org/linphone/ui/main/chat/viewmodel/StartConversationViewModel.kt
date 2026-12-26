@@ -159,8 +159,35 @@ class StartConversationViewModel
                 return@postOnCoreThreadDelayed
             }
             Log.i("$TAG Deleting failed conversation [${chatRoom.subjectUtf8}] (state [$state])")
+            chatRoom.addListener(AbandonedRoomWatcher())
             core.deleteChatRoom(chatRoom)
         }, FAILED_ROOM_DELETE_DELAY_MS)
+    }
+
+    /**
+     * A server that answered the creation and then stalled names the room only when the app leaves it, and
+     * when it then refuses the leave the SDK keeps the room (back to Created). It goes in the abandoned list
+     * as soon as it has an address (left out of the lists, removed on the next start) and is deleted once more.
+     */
+    private class AbandonedRoomWatcher : ChatRoomListenerStub() {
+        private var deletedAgain = false
+
+        @WorkerThread
+        override fun onStateChanged(chatRoom: ChatRoom, newState: ChatRoom.State?) {
+            if (newState == ChatRoom.State.Deleted) {
+                chatRoom.removeListener(this)
+                return
+            }
+            LinphoneUtils.addAbandonedChatRoom(chatRoom)
+            if (newState == ChatRoom.State.Created && !deletedAgain) {
+                deletedAgain = true
+                chatRoom.removeListener(this)
+                Log.w("$TAG Failed conversation [${LinphoneUtils.getConversationId(chatRoom)}] is back to Created, deleting it again")
+                coreContext.postOnCoreThreadDelayed({ core ->
+                    if (chatRoom.state == ChatRoom.State.Created) core.deleteChatRoom(chatRoom)
+                }, FAILED_ROOM_DELETE_DELAY_MS)
+            }
+        }
     }
 
     init {

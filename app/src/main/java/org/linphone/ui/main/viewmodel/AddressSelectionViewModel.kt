@@ -224,6 +224,43 @@ abstract class AddressSelectionViewModel
         }
     }
 
+    /** An sms: link to several numbers: the new group screen opens with them selected (PBX form or extensions). */
+    @UiThread
+    fun selectRecipientsForGroup(recipients: List<String>) {
+        Log.i("$TAG Selecting [${recipients.size}] recipients for a new group")
+        if (multipleSelectionMode.value != true) switchToMultipleSelectionMode()
+        coreContext.postOnCoreThread { core ->
+            val account = core.defaultAccount
+            selectForGroup(
+                recipients.mapNotNull {
+                    LinphoneUtils.interpretUrl(it, account)?.let { a -> LinphoneUtils.getPbxNumberAddress(a, account) }
+                }
+            )
+        }
+    }
+
+    @WorkerThread
+    private fun selectForGroup(addresses: List<Address>) {
+        // one update for all: addAddressModelToSelection reads a selection that postValue hasn't changed yet
+        val list = arrayListOf<SelectedAddressModel>()
+        list.addAll(selection.value.orEmpty())
+        for (address in addresses) {
+            if (list.any { it.address.weakEqual(address) }) continue
+            val avatarModel = coreContext.contactsManager.getContactAvatarModelForAddress(address)
+            list.add(0, SelectedAddressModel(address, avatarModel) { removeAddressModelFromSelection(it) })
+            modelsList.value.orEmpty().find { it.address.weakEqual(address) }?.selected?.postValue(true)
+        }
+        Log.i("$TAG [${list.size}] addresses selected for a group")
+        selectionCount.postValue(
+            AppUtils.getStringWithPlural(
+                R.plurals.selection_count_label,
+                list.size,
+                list.size.toString()
+            )
+        )
+        selection.postValue(list)
+    }
+
     @UiThread
     fun switchToMultipleSelectionMode() {
         Log.i("$TAG Multiple selection mode ON")
@@ -708,10 +745,7 @@ abstract class AddressSelectionViewModel
             Log.i("$TAG Group row clicked, selecting its [${groupAddresses.size}] numbers")
             if (multipleSelectionMode.value != true) switchToMultipleSelectionMode()
             coreContext.postOnCoreThread {
-                for (address in groupAddresses) {
-                    val avatarModel = coreContext.contactsManager.getContactAvatarModelForAddress(address)
-                    addAddressModelToSelection(SelectedAddressModel(address, avatarModel) { removeAddressModelFromSelection(it) })
-                }
+                selectForGroup(groupAddresses)
                 coreContext.postOnMainThread { clearFilter() }
             }
             return

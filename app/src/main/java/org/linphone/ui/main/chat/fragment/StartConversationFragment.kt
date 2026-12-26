@@ -77,6 +77,13 @@ class StartConversationFragment : GenericAddressPickerFragment() {
 
         setupRecyclerView(binding.contactsList)
 
+        // an sms: link to several numbers opens this screen with them selected for a group
+        val recipients = sharedViewModel.groupRecipientsToSelect
+        if (recipients.isNotEmpty()) {
+            sharedViewModel.groupRecipientsToSelect = emptyList()
+            viewModel.selectRecipientsForGroup(recipients)
+        }
+
         viewModel.modelsList.observe(
             viewLifecycleOwner
         ) {

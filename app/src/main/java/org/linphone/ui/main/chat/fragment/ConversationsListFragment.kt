@@ -267,6 +267,31 @@ class ConversationsListFragment : AbstractMainFragment() {
             }
         }
 
+        sharedViewModel.textRecipientsFromIntentEvent.observe(viewLifecycleOwner) {
+            it.consume { recipients ->
+                if (recipients.size == 1) {
+                    Log.i("$TAG Opening the conversation asked by a text link")
+                    coreContext.postOnCoreThread { core ->
+                        val account = core.defaultAccount
+                        val address = LinphoneUtils.interpretUrl(recipients.first(), account)?.let { a ->
+                            LinphoneUtils.getPbxNumberAddress(a, account)
+                        }
+                        if (address != null) {
+                            listViewModel.createOneToOneChatRoomWith(address)
+                        } else {
+                            Log.e("$TAG Can't make an address for the text link's recipient")
+                        }
+                    }
+                } else if (findNavController().currentDestination?.id == R.id.conversationsListFragment) {
+                    Log.i("$TAG Opening the new group screen with the [${recipients.size}] recipients of a text link")
+                    sharedViewModel.groupRecipientsToSelect = recipients
+                    val action =
+                        ConversationsListFragmentDirections.actionConversationsListFragmentToStartConversationFragment()
+                    findNavController().navigate(action)
+                }
+            }
+        }
+
         sharedViewModel.showConversationEvent.observe(viewLifecycleOwner) {
             it.consume { conversationId ->
                 Log.i("$TAG Navigating to conversation fragment with ID [$conversationId]")

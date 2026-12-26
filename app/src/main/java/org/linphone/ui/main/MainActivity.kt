@@ -70,6 +70,7 @@ import org.linphone.ui.GenericActivity
 import org.linphone.ui.assistant.AssistantActivity
 import org.linphone.ui.main.chat.fragment.ConversationsListFragmentDirections
 import org.linphone.utils.PasswordDialogModel
+import org.linphone.utils.PhoneEntry
 import org.linphone.ui.main.viewmodel.MainViewModel
 import org.linphone.ui.main.viewmodel.SharedMainViewModel
 import org.linphone.ui.welcome.WelcomeActivity
@@ -675,9 +676,12 @@ class MainActivity : GenericActivity() {
                 // Matched on the prefix alone so rejected config links still reach handleConfigIntent and get reported
                 if (uri.trim().startsWith(ProvisioningUrl.CONFIG_SCHEME_PREFIX, ignoreCase = true)) {
                     handleConfigIntent(uri)
-                } else {
+                } else if (!handleSmsIntent(intent)) {
                     handleCallIntent(intent)
                 }
+            }
+            Intent.ACTION_SENDTO -> {
+                handleSmsIntent(intent)
             }
             Intent.ACTION_DIAL, Intent.ACTION_CALL -> {
                 handleCallIntent(intent)
@@ -866,6 +870,51 @@ class MainActivity : GenericActivity() {
             Log.i("$TAG No shortcut ID was found")
         }
         return null
+    }
+
+    /**
+     * sms:, smsto:, mms: and mmsto: links (SENDTO or VIEW): opens the conversation with the number, or the new group
+     * screen with the numbers selected, with the message body typed in but not sent. False for any other link.
+     */
+    private fun handleSmsIntent(intent: Intent): Boolean {
+        val uri = intent.data?.toString().orEmpty()
+        val link = PhoneEntry.smsLink(uri) ?: return false
+        Log.i("$TAG Found text link for [${link.numbers.size + link.others.size}] recipient(s) as data for intent [${intent.action}]")
+        val body = link.body ?: intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+        val recipients = link.numbers + link.others
+        link.reject?.let {
+            val message = getString(
+                when (it) {
+                    PhoneEntry.Reason.AREA_CODE -> R.string.phone_entry_add_area_code
+                    PhoneEntry.Reason.US_CANADA_ONLY -> R.string.phone_entry_us_canada_only
+                    PhoneEntry.Reason.INVALID -> R.string.phone_entry_invalid
+                }
+            )
+            showRedToast(message, R.drawable.warning_circle)
+        }
+        if (recipients.isEmpty() && body.isNullOrEmpty()) return true
+        if (!body.isNullOrEmpty()) {
+            // typed into the conversation once it opens, as for text shared from another app
+            sharedViewModel.textToShareFromIntent.value = body
+        }
+        goToConversationsList()
+        if (recipients.isNotEmpty()) {
+            sharedViewModel.textRecipientsFromIntentEvent.value = Event(recipients)
+        }
+        return true
+    }
+
+    private fun goToConversationsList() {
+        try {
+            if (findNavController().currentDestination?.id == R.id.conversationsListFragment) return
+            val navOptions = NavOptions.Builder()
+                .setPopUpTo(findNavController().currentDestination?.id ?: R.id.historyListFragment, true)
+                .setLaunchSingleTop(true)
+                .build()
+            findNavController().navigate(R.id.conversationsListFragment, null, navOptions)
+        } catch (ise: IllegalStateException) {
+            Log.e("$TAG Can't navigate to Conversations fragment: $ise")
+        }
     }
 
     private fun handleCallIntent(intent: Intent) {

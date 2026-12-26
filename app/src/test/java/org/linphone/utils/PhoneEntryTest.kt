@@ -122,4 +122,34 @@ class PhoneEntryTest {
         assertEquals("(206) 555-1234", PhoneEntry.display("12065551234"))
         assertNull(PhoneEntry.display("101"))
     }
+
+    @Test
+    fun smsLinks() {
+        assertEquals(
+            PhoneEntry.SmsLink(listOf("12065551234"), emptyList(), null, "Hi there"),
+            PhoneEntry.smsLink("sms:+12065551234?body=Hi%20there")
+        )
+        assertEquals(
+            PhoneEntry.SmsLink(listOf("12065551234", "14255559876"), emptyList(), null, null),
+            PhoneEntry.smsLink("smsto:2065551234,(425) 555-9876")
+        )
+        assertEquals(
+            PhoneEntry.SmsLink(listOf("12065551234"), emptyList(), null, "a&b"),
+            PhoneEntry.smsLink("MMSTO:12065551234;foo=bar?subject=x&body=a%26b")
+        )
+        assertEquals(PhoneEntry.SmsLink(emptyList(), listOf("101"), null, null), PhoneEntry.smsLink("sms:101"))
+        assertEquals(PhoneEntry.SmsLink(emptyList(), listOf("12345"), null, "STOP"), PhoneEntry.smsLink("sms:12345?body=STOP"))
+        assertEquals(
+            PhoneEntry.SmsLink(emptyList(), emptyList(), PhoneEntry.Reason.US_CANADA_ONLY, null),
+            PhoneEntry.smsLink("sms:+442079460958")
+        )
+        assertEquals(
+            PhoneEntry.SmsLink(listOf("12065551234"), emptyList(), PhoneEntry.Reason.AREA_CODE, null),
+            PhoneEntry.smsLink("sms:555-1234,2065551234")
+        )
+        assertEquals(PhoneEntry.SmsLink(emptyList(), emptyList(), null, "hello"), PhoneEntry.smsLink("sms:?body=hello"))
+        assertEquals(null, PhoneEntry.smsLink("tel:2065551234"))
+        assertEquals(null, PhoneEntry.smsLink("206-555-1234"))
+    }
+
 }

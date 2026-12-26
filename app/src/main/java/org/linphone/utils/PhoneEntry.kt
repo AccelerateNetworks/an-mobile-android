@@ -71,6 +71,38 @@ object PhoneEntry {
         return parseText(text)
     }
 
+    /** An sms:, smsto:, mms: or mmsto: link: what each recipient reads as, and the message body. */
+    data class SmsLink(val numbers: List<String>, val others: List<String>, val reject: Reason?, val body: String?)
+
+    /**
+     * Reads an sms:, smsto:, mms: or mmsto: link, null for any other text. Each recipient goes through [parse]: US
+     * and Canada numbers in [SmsLink.numbers] (1NXXNXXXXXX), extensions and short codes as written in
+     * [SmsLink.others], and the reason of the first recipient that can't be texted in [SmsLink.reject].
+     */
+    fun smsLink(input: String): SmsLink? {
+        val uri = URI.matchEntire(clean(input).trim()) ?: return null
+        val scheme = uri.groupValues[1].lowercase()
+        if (scheme != "sms" && scheme != "smsto" && scheme != "mms" && scheme != "mmsto") return null
+        val rest = uri.groupValues[2]
+        val recipients = rest.substringBefore('?').removePrefix("//").split(',')
+            .map { decode(it.substringBefore(';')).trim() }
+            .filter { it.isNotEmpty() }
+        val numbers = arrayListOf<String>()
+        val others = arrayListOf<String>()
+        var reject: Reason? = null
+        for (recipient in recipients) {
+            when (val result = parse(recipient)) {
+                is Result.Numbers -> result.numbers.filterNot { it in numbers }.forEach { numbers.add(it) }
+                is Result.Reject -> if (reject == null) reject = result.reason
+                Result.NotANumber -> if (SHORT.matches(recipient)) others.add(recipient)
+            }
+        }
+        return SmsLink(numbers, others, reject, bodyOf(rest.substringAfter('?', "")))
+    }
+
+    // an extension, a short code or a SIP username given as a link recipient
+    private val SHORT = Regex("^[A-Za-z0-9._-]{1,32}$")
+
     /** Unicode clean-up: full-width digits and plus to ASCII, invisible marks dropped, dashes and spaces unified. */
     fun clean(input: String): String {
         val nfkc = Normalizer.normalize(input, Normalizer.Form.NFKC)

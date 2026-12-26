@@ -123,6 +123,14 @@ class SharedMainViewModel
 
     val textToShareFromIntent = MutableLiveData<String>()
 
+    /** From an sms: link: the PBX-form numbers or extensions to text, one opens its conversation, several a group. */
+    val textRecipientsFromIntentEvent: MutableLiveData<Event<List<String>>> by lazy {
+        MutableLiveData()
+    }
+
+    /** Recipients for the new group screen to select when it opens (an sms: link to several numbers). */
+    var groupRecipientsToSelect: List<String> = emptyList()
+
     val filesToShareFromIntent = MutableLiveData<ArrayList<String>>()
 
     val messageToForwardEvent: MutableLiveData<Event<MessageModel>> by lazy {

@@ -282,6 +282,7 @@ class ConversationModel
             isBeingDeleted.postValue(true)
             val basic = chatRoom.hasCapability(Capabilities.Basic.toInt())
             ShortcutUtils.removeShortcutToChatRoom(chatRoom)
+            LinphoneUtils.markDeletedByUser(chatRoom)
             core.deleteChatRoom(chatRoom)
 
             if (basic) {

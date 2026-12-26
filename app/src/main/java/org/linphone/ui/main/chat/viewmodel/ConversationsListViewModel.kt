@@ -418,9 +418,12 @@ class ConversationsListViewModel
 
     @WorkerThread
     private fun removeChatRoom(chatRoom: ChatRoom) {
+        // Said only for a deletion the user asked for, not for the ones the app or the SDK did by themselves
+        val userAsked = LinphoneUtils.takeDeletedByUser(chatRoom)
+        Log.i("$TAG Conversation [${LinphoneUtils.getConversationId(chatRoom)}] deleted, ${if (userAsked) "asked by the user" else "not by the user, no toast"}")
         if (building != null) {
             changedWhileBuilding = true
-            showGreenToast(R.string.conversation_deleted_toast, R.drawable.chat_teardrop_text)
+            if (userAsked) showGreenToast(R.string.conversation_deleted_toast, R.drawable.chat_teardrop_text)
             return
         }
         val currentList = conversations.value.orEmpty()
@@ -441,7 +444,7 @@ class ConversationsListViewModel
             )
         }
 
-        showGreenToast(R.string.conversation_deleted_toast, R.drawable.chat_teardrop_text)
+        if (userAsked) showGreenToast(R.string.conversation_deleted_toast, R.drawable.chat_teardrop_text)
     }
 
     @WorkerThread

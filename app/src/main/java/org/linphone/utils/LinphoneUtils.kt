@@ -809,6 +809,26 @@ class LinphoneUtils {
             return core.searchChatRoom(params, localAddress, peerAddress, arrayOfNulls<Address>(0))
         }
 
+        private val deletedByUser = HashSet<String>()
+
+        /**
+         * The user asked to delete [chatRoom]: only then does the list say "conversation deleted". The app also
+         * deletes conversations by itself (a group the server didn't create, old ones on the group chat server)
+         * and the SDK deletes a group the server refused, all without a word.
+         */
+        @WorkerThread
+        fun markDeletedByUser(chatRoom: ChatRoom) {
+            val id = getConversationId(chatRoom)
+            if (id.isNotEmpty()) synchronized(deletedByUser) { deletedByUser.add(id) }
+        }
+
+        /** Whether the user asked to delete [chatRoom], now deleted; forgets it. */
+        @WorkerThread
+        fun takeDeletedByUser(chatRoom: ChatRoom): Boolean {
+            val id = getConversationId(chatRoom)
+            return id.isNotEmpty() && synchronized(deletedByUser) { deletedByUser.remove(id) }
+        }
+
         /**
          * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]): left out of the lists, deleted again on
          * the next start and, if the SDK still keeps it, removed from the database before the one after.

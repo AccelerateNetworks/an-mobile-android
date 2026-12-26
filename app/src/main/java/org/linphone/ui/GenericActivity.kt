@@ -55,9 +55,21 @@ open class GenericActivity : AppCompatActivity() {
 
     private var mainColor: String = "orange"
 
+    // Theme the color was applied to: every view inflated asks for the theme, and reading the setting (a native
+    // config lookup) then applying the style again each time cost ~100 ms of main thread per screen on a slow phone.
+    // A color change always recreates the activity, so applying it once per theme object is enough.
+    private var themedWith: Resources.Theme? = null
+
+    override fun setTheme(resId: Int) {
+        // Re-applies a base style to the same theme object (the splash screen does this), so the color goes again
+        super.setTheme(resId)
+        themedWith = null
+    }
+
     override fun getTheme(): Resources.Theme {
-        mainColor = corePreferences.themeMainColor
         val theme = super.theme
+        if (theme === themedWith) return theme
+        mainColor = corePreferences.themeMainColor
         when (mainColor) {
             "terracotta" -> theme.applyStyle(R.style.Theme_LinphoneTerracotta, true)
             "lavender" -> theme.applyStyle(R.style.Theme_LinphoneLavender, true)
@@ -70,6 +82,7 @@ open class GenericActivity : AppCompatActivity() {
             "mineral_blue" -> theme.applyStyle(R.style.Theme_LinphoneMineralBlue, true)
             else -> theme.applyStyle(R.style.Theme_Linphone, true)
         }
+        themedWith = theme
         return theme
     }
 

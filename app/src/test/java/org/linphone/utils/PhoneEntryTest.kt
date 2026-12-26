@@ -152,4 +152,14 @@ class PhoneEntryTest {
         assertEquals(null, PhoneEntry.smsLink("206-555-1234"))
     }
 
+    @Test
+    fun phoneNumberUsers() {
+        for (user in listOf("12065551234", "+12065551234", "2065551234", "+442079460958")) {
+            assertEquals(user, true, PhoneEntry.isPhoneNumberUser(user))
+        }
+        for (user in listOf(null, "", "101", "12345", "5551234", "alice", "chatroom-1a2b3c", "1206555123a")) {
+            assertEquals(user, false, PhoneEntry.isPhoneNumberUser(user))
+        }
+    }
+
 }

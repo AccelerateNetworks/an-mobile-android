@@ -155,6 +155,17 @@ class LinphoneUtils {
          * number typed with the prefix setting off doesn't start a conversation of its own.
          */
 
+        /** True when every other member of the conversation is a phone number, which can't see typing. */
+        @WorkerThread
+        fun isOnlyPhoneNumberPeers(chatRoom: ChatRoom): Boolean {
+            val usernames = if (chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())) {
+                listOf(chatRoom.peerAddress?.username)
+            } else {
+                chatRoom.participants.map { it.address.username }
+            }
+            return usernames.isNotEmpty() && usernames.all { PhoneEntry.isPhoneNumberUser(it) }
+        }
+
         /** The subject shown for a group: one made only of phone numbers reads (206) 209-8768, see [GroupTitle]. */
         @WorkerThread
         fun getGroupTitle(chatRoom: ChatRoom): String {

@@ -156,15 +156,20 @@ class SendMessageInConversationViewModel
 
     private var capturedPicturedPath = ""
 
+    // core thread only: true when only phone numbers are on the other side, see LinphoneUtils.isOnlyPhoneNumberPeers
+    private var typingUnseen = false
+
     private val chatRoomListener = object : ChatRoomListenerStub() {
         @WorkerThread
         override fun onParticipantAdded(chatRoom: ChatRoom, eventLog: EventLog) {
             computeParticipantsList()
+            typingUnseen = LinphoneUtils.isOnlyPhoneNumberPeers(chatRoom)
         }
 
         @WorkerThread
         override fun onParticipantRemoved(chatRoom: ChatRoom, eventLog: EventLog) {
             computeParticipantsList()
+            typingUnseen = LinphoneUtils.isOnlyPhoneNumberPeers(chatRoom)
         }
     }
 
@@ -226,6 +231,9 @@ class SendMessageInConversationViewModel
             imeFlags.postValue(ime)
 
             computeParticipantsList()
+            // a phone number reached by text never sees typing: each "is typing" would be a MESSAGE for nothing
+            typingUnseen = LinphoneUtils.isOnlyPhoneNumberPeers(chatRoom)
+            if (typingUnseen) Log.i("$TAG Only phone numbers in this conversation, typing is not sent")
         }
     }
 
@@ -414,7 +422,7 @@ class SendMessageInConversationViewModel
     @UiThread
     fun notifyComposing(composing: Boolean) {
         coreContext.postOnCoreThread {
-            if (::chatRoom.isInitialized) {
+            if (::chatRoom.isInitialized && !typingUnseen) {
                 if (composing) {
                     chatRoom.composeTextMessage()
                 } else {
@@ -718,7 +726,7 @@ class SendMessageInConversationViewModel
             }
             else -> {}
         }
-        chatRoom.composeVoiceMessage()
+        if (!typingUnseen) chatRoom.composeVoiceMessage()
 
         val duration = voiceMessageRecorder.duration
         val formattedDuration = SimpleDateFormat("mm:ss", Locale.getDefault()).format(duration) // duration is in ms

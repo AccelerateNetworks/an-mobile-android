@@ -110,6 +110,14 @@ object PhoneEntry {
         return (parse(text) as? Result.Numbers)?.numbers?.singleOrNull()
     }
 
+    /**
+     * A SIP username that is a phone number reached by text (12065551234, +12065551234), not an extension: nobody
+     * there sees typing or read receipts.
+     */
+    fun isPhoneNumberUser(username: String?): Boolean = username != null && PHONE_USER.matches(username)
+
+    private val PHONE_USER = Regex("^\\+?\\d{10,15}$")
+
     /** Unicode clean-up: full-width digits and plus to ASCII, invisible marks dropped, dashes and spaces unified. */
     fun clean(input: String): String {
         val nfkc = Normalizer.normalize(input, Normalizer.Form.NFKC)

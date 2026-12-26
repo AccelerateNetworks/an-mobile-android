@@ -47,6 +47,7 @@ import org.linphone.ui.main.model.SelectedAddressModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PbxNumberForm
 import kotlin.collections.find
 import kotlin.collections.orEmpty
 
@@ -419,6 +420,12 @@ abstract class AddressSelectionViewModel
         val contactsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val suggestionsList = arrayListOf<ConversationContactOrSuggestionModel>()
         val requestList = arrayListOf<ConversationContactOrSuggestionModel>()
+        // One row per number: a number logged once as +1 and once as 1 came twice, and a number of a contact
+        // listed above came again as a suggestion titled by the number
+        val account = LinphoneUtils.getDefaultAccount()
+        val countryCode = account?.params?.internationalPrefix
+        val suggestedKeys = HashSet<String>()
+        var contactKeys: Set<String>? = null
 
         for (result in results) {
             val address = result.address
@@ -454,7 +461,10 @@ abstract class AddressSelectionViewModel
                 }
 
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
-                    val requestAddress = LinphoneUtils.interpretUrl(currentFilter) ?: address
+                    val requestAddress = LinphoneUtils.getPbxNumberAddress(
+                        LinphoneUtils.interpretUrl(currentFilter) ?: address,
+                        account
+                    )
                     val model = ConversationContactOrSuggestionModel(requestAddress) {
                         coreContext.startAudioCall(requestAddress)
                     }
@@ -464,13 +474,31 @@ abstract class AddressSelectionViewModel
                     continue
                 }
 
-                val model = ConversationContactOrSuggestionModel(address) {
-                    coreContext.startAudioCall(address)
+                val suggestion = LinphoneUtils.getPbxNumberAddress(address, account)
+                val username = suggestion.username.orEmpty()
+                val key = PbxNumberForm.key(username, suggestion.domain, countryCode)
+                if (key in suggestedKeys) continue
+                val keys = contactKeys ?: contactKeysOf(contactsList, favoritesList, countryCode).also { contactKeys = it }
+                val number = PbxNumberForm.nanpUsername(username, countryCode)
+                if ((number != null && "p|$number" in keys) || "a|$username@${suggestion.domain.orEmpty().lowercase()}" in keys) {
+                    continue
                 }
-                val avatarModel = getContactAvatarModelForAddress(address)
+                suggestedKeys.add(key)
+                val model = ConversationContactOrSuggestionModel(suggestion) {
+                    coreContext.startAudioCall(suggestion)
+                }
+                val avatarModel = getContactAvatarModelForAddress(suggestion)
                 model.avatarModel.postValue(avatarModel)
                 suggestionsList.add(model)
             }
+        }
+        // The typed text's own row only when no suggestion or listed contact already stands for that number
+        requestList.removeAll {
+            val username = it.address.username.orEmpty()
+            if (PbxNumberForm.key(username, it.address.domain, countryCode) in suggestedKeys) return@removeAll true
+            val number = PbxNumberForm.nanpUsername(username, countryCode) ?: return@removeAll false
+            val keys = contactKeys ?: contactKeysOf(contactsList, favoritesList, countryCode).also { contactKeys = it }
+            "p|$number" in keys
         }
 
         val collator = Collator.getInstance(Locale.getDefault())
@@ -497,6 +525,28 @@ abstract class AddressSelectionViewModel
         Log.i(
             "$TAG Processed [${results.size}] results: [${conversationsList.size}] conversations, [${favoritesList.size}] favorites, [${contactsList.size}] contacts and [${suggestionsList.size}] suggestions in [${SystemClock.uptimeMillis() - t0}] ms (conversations [${t1 - t0}] ms, favorites [${t2 - t1}] ms)"
         )
+    }
+
+    /** Keys of the numbers ("p|1NXXNXXXXXX") and SIP addresses ("a|user@domain") of the listed contacts. */
+    @WorkerThread
+    private fun contactKeysOf(
+        contacts: List<ConversationContactOrSuggestionModel>,
+        favorites: List<ConversationContactOrSuggestionModel>,
+        countryCode: String?
+    ): Set<String> {
+        val keys = HashSet<String>()
+        for (model in contacts + favorites) {
+            val friend = model.friend ?: continue
+            for (phone in friend.phoneNumbers) {
+                PbxNumberForm.nanpUsername(phone, countryCode)?.let { keys.add("p|$it") }
+            }
+            for (address in friend.addresses) {
+                val username = address.username.orEmpty()
+                PbxNumberForm.nanpUsername(username, countryCode)?.let { keys.add("p|$it") }
+                keys.add("a|$username@${address.domain.orEmpty().lowercase()}")
+            }
+        }
+        return keys
     }
 
     @WorkerThread
@@ -646,7 +696,12 @@ abstract class AddressSelectionViewModel
     }
 
     @WorkerThread
-    private fun onAddressSelected(address: Address, friend: Friend) {
+    private fun onAddressSelected(selected: Address, friend: Friend) {
+        // Typed numbers and contact numbers come as +1NXXNXXXXXX: calls, conversations and groups use the PBX form
+        val address = LinphoneUtils.getPbxNumberAddress(selected)
+        if (!address.equal(selected)) {
+            Log.i("$TAG Using [${address.asStringUriOnly()}] for selected [${selected.asStringUriOnly()}]")
+        }
         if (multipleSelectionMode.value == true) {
             val avatarModel = coreContext.contactsManager.getContactAvatarModelForAddress(address)
             val model = SelectedAddressModel(address, avatarModel) {

@@ -152,10 +152,14 @@ class StartConversationViewModel
             val chatParams = params.chatParams ?: return@postOnCoreThread
             chatParams.backend = ChatRoom.Backend.FlexisipChat
 
+            // The group chat server knows numbers only in the PBX form: one +1 participant made it refuse the group
             val participants = arrayListOf<Address>()
             for (participant in selection.value.orEmpty()) {
-                participants.add(participant.address)
+                participants.add(LinphoneUtils.getPbxNumberAddress(participant.address, account))
             }
+            Log.i(
+                "$TAG Creating group conversation [$groupChatRoomSubject] with [${participants.joinToString { it.asStringUriOnly() }}]"
+            )
 
             val participantsArray = arrayOf<Address>()
             val chatRoom = core.createChatRoom(params, participants.toArray(participantsArray))

@@ -40,6 +40,7 @@ import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.PbxNumberForm
 
 class ConversationInfoViewModel
     @UiThread
@@ -411,13 +412,20 @@ class ConversationInfoViewModel
                 }
 
                 val toAddList = arrayListOf<Address>()
+                val account = chatRoom.account ?: LinphoneUtils.getDefaultAccount()
+                val countryCode = account?.params?.internationalPrefix
                 for (participant in newList) {
-                    val address = Factory.instance().createAddress(participant)
+                    // The group chat server knows numbers only in the PBX form, never +1
+                    val address = Factory.instance().createAddress(participant)?.let {
+                        LinphoneUtils.getPbxNumberAddress(it, account)
+                    }
                     if (address == null) {
                         Log.e("$TAG Failed to parse [$participant] as address!")
                     } else {
+                        val key = PbxNumberForm.key(address.username.orEmpty(), address.domain, countryCode)
                         val found = participants.value.orEmpty().find {
-                            it.address.weakEqual(address)
+                            it.address.weakEqual(address) ||
+                                PbxNumberForm.key(it.address.username.orEmpty(), it.address.domain, countryCode) == key
                         }
                         if (found != null) {
                             Log.i(

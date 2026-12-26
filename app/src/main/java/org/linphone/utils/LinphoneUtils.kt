@@ -128,36 +128,48 @@ class LinphoneUtils {
         }
 
         /**
+         * [address] with a NANP number's username in the PBX form 1NXXNXXXXXX (see [PbxNumberForm]) when it is on
+         * [account]'s domain, otherwise [address] itself. Use for every number typed or picked as a call target,
+         * conversation peer or group participant: the group chat server refuses a group with a +1 participant.
+         */
+        @WorkerThread
+        fun getPbxNumberAddress(address: Address, account: Account? = getDefaultAccount()): Address {
+            val pbxAccount = account ?: return address
+            val username = address.username ?: return address
+            if (!address.domain.equals(pbxAccount.params.domain, ignoreCase = true)) return address
+            val pbx = PbxNumberForm.nanpUsername(username, pbxAccount.params.internationalPrefix) ?: return address
+            if (pbx == username) return address
+            val copy = address.clone()
+            copy.username = pbx
+            return copy
+        }
+
+        /**
          * AN's messaging service delivers inbound texts from, and keys server-side threads on, a
          * +1 number's E.164 form without the plus (14253338358), under the scheme in
          * [app] chat_peer_scheme ("sip", the default, or "sips") whatever the account's identity
          * uses; it must match the server's, as liblinphone treats sip: and sips: peers as different
-         * conversations. Other countries' numbers are returned unchanged. A 1-on-1 conversation
-         * must be both searched for and created with the address returned here, or it splits from
-         * its inbound half.
+         * conversations. Other addresses are returned unchanged. A 1-on-1 conversation must be both
+         * searched for and created with the address returned here, or it splits from its inbound
+         * half. Applied whether or not the account adds the international prefix, so a 10-digit
+         * number typed with the prefix setting off doesn't start a conversation of its own.
          */
         @WorkerThread
         fun getChatPeerAddress(address: Address, account: Account? = null, quiet: Boolean = false): Address {
             val chatAccount = account ?: getDefaultAccount() ?: return address
             val username = address.username ?: return address
-            if (!applyInternationalPrefix(chatAccount) ||
-                !address.domain.equals(chatAccount.params.domain, ignoreCase = true) ||
-                !chatAccount.isPhoneNumber(username)
-            ) {
-                return address
-            }
+            if (!address.domain.equals(chatAccount.params.domain, ignoreCase = true)) return address
 
-            val e164 = PhoneNumberUtils.getE164(username, chatAccount)
-            if (e164 == null) {
-                if (!quiet) {
-                    Log.i("$TAG [$username] isn't a valid number for the account's country, using it as typed for chat peer [${address.asStringUriOnly()}]")
+            val pbx = PbxNumberForm.nanpUsername(username, chatAccount.params.internationalPrefix)
+            if (pbx == null) {
+                if (!quiet && chatAccount.isPhoneNumber(username)) {
+                    Log.i("$TAG [$username] isn't a North American number, using it as typed for chat peer [${address.asStringUriOnly()}]")
                 }
                 return address
             }
-            if (!e164.startsWith("+1")) return address
 
             val peer = address.clone()
-            peer.username = e164.removePrefix("+")
+            peer.username = pbx
             peer.secure = isChatPeerSecure()
             if (!quiet) {
                 Log.i("$TAG Using [${peer.asStringUriOnly()}] as chat peer for [${address.asStringUriOnly()}]")

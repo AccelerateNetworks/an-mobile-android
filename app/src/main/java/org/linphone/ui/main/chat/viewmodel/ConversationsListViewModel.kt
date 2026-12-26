@@ -455,7 +455,10 @@ class ConversationsListViewModel
                 }
             } else if (address != null) {
                 if (result.sourceFlags == MagicSearch.Source.Request.toInt()) {
-                    val requestAddress = LinphoneUtils.interpretUrl(currentFilter) ?: address
+                    // A typed number is called in the PBX form (1NXXNXXXXXX), as from the new call screen
+                    val requestAddress = LinphoneUtils.getPbxNumberAddress(
+                        LinphoneUtils.interpretUrl(currentFilter) ?: address
+                    )
                     val model = ConversationContactOrSuggestionModel(requestAddress) {
                         coreContext.startAudioCall(requestAddress)
                     }

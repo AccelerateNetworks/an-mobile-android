@@ -567,6 +567,10 @@ class CoreContext
         @WorkerThread
         override fun onLastCallEnded(core: Core) {
             Log.i("$TAG Last call ended")
+            if (provisioningAfterCalls != null) {
+                // after the call's own teardown (BYE answered, streams stopped)
+                postOnCoreThreadDelayed({ applyProvisioningLeftForAfterCalls() }, 1000)
+            }
             val currentCamera = core.videoDevice
             if (currentCamera != "FrontFacingCamera") {
                 val frontFacing = core.videoDevicesList.find { it == "FrontFacingCamera" }
@@ -1421,6 +1425,36 @@ class CoreContext
 
     // Set while accounts unregister before a provisioning restart (core thread only)
     private var provisioningRestartPending = false
+
+    // A provisioning link changed during a call (core thread only): applied once the last call is over
+    private var provisioningAfterCalls: String? = null
+
+    /**
+     * Applies [url] like [applyRemoteProvisioning] (old accounts unregistered first), but only once no call is left:
+     * the Core restart would end it. Saved right away, so a Core start before that (app killed) still fetches it.
+     */
+    @WorkerThread
+    fun applyRemoteProvisioningAfterCalls(url: String) {
+        if (core.callsNb == 0) {
+            applyRemoteProvisioning(url)
+            return
+        }
+        if (!setRemoteProvisioningUri(url)) return
+        provisioningAfterCalls = url
+    }
+
+    @WorkerThread
+    private fun applyProvisioningLeftForAfterCalls() {
+        val url = provisioningAfterCalls ?: return
+        if (core.callsNb > 0) return
+        provisioningAfterCalls = null
+        if (!sameProvisioningUri(core.provisioningUri, url)) {
+            Log.i("$TAG Remote provisioning URI changed again since the call, not applying [$url]")
+            return
+        }
+        Log.i("$TAG Last call ended, applying the remote provisioning URI [$url] changed during it")
+        applyRemoteProvisioning(url)
+    }
 
     @WorkerThread
     private fun waitForUnregisterThenRestart(accounts: List<Account>, deadline: Long) {

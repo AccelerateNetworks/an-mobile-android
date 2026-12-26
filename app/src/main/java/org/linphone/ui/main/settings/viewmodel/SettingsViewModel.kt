@@ -1210,9 +1210,9 @@ class SettingsViewModel
             if (url != core.provisioningUri) {
                 downloadedRemoteProvisioningInput = input
                 if (core.callsNb > 0) {
-                    // Applying restarts the Core, which would end the call
-                    Log.i("$TAG Remote provisioning URI changed to [$url] during a call, fetched on next Core start")
-                    coreContext.setRemoteProvisioningUri(url)
+                    // Applying restarts the Core, which would end the call: applied once the last call is over
+                    Log.i("$TAG Remote provisioning URI changed to [$url] during a call, applied when the call ends")
+                    coreContext.applyRemoteProvisioningAfterCalls(url)
                     return@postOnCoreThread
                 }
                 // Applied now like Download & apply, a link or a QR code: saved for the next Core start only, the

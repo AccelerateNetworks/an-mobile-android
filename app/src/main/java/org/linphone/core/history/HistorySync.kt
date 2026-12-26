@@ -361,6 +361,10 @@ class HistorySync(context: Context) {
         val started = android.os.SystemClock.elapsedRealtime()
         var steps = 0
 
+        // core thread time of the steps, by what they imported first
+        var callNanos = 0L
+        var textNanos = 0L
+
         val finished: Boolean get() = callIndex >= calls.size && textIndex >= texts.size
     }
 
@@ -377,7 +381,10 @@ class HistorySync(context: Context) {
             autoDownload(core, api, import.pictures)
             unauthorizedKey = ""
             running.set(false)
-            Log.i("$TAG Sync done in [${android.os.SystemClock.elapsedRealtime() - import.started}] ms, [${import.steps}] step(s): $result")
+            Log.i(
+                "$TAG Sync done in [${android.os.SystemClock.elapsedRealtime() - import.started}] ms, [${import.steps}] step(s) " +
+                    "(core thread [${import.callNanos / 1000000}] ms calls, [${import.textNanos / 1000000}] ms texts): $result"
+            )
             if (result.calls + result.texts > 0) {
                 for (listener in listeners) listener.onHistoryImported(result.calls, result.texts)
             } else if (flagsChanged) {
@@ -399,6 +406,8 @@ class HistorySync(context: Context) {
 
         val stepEnd = android.os.SystemClock.elapsedRealtime() + STEP_BUDGET_MS
         import.steps++
+        val stepStart = System.nanoTime()
+        val callsStep = import.callIndex < import.calls.size
         try {
             // one database transaction per step instead of one per item
             val batched = core.beginHistoryImport()
@@ -412,6 +421,8 @@ class HistorySync(context: Context) {
                 }
             } finally {
                 if (batched) core.endHistoryImport()
+                val spent = System.nanoTime() - stepStart
+                if (callsStep) import.callNanos += spent else import.textNanos += spent
             }
         } catch (e: Exception) {
             Log.e("$TAG Import failed: ${e.javaClass.simpleName}")

@@ -1011,6 +1011,7 @@ class CoreContext
                 core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
             )
             val scheme = core.config.getString("app", "chat_peer_scheme", "sip").orEmpty().ifEmpty { "sip" }
+            val started = SystemClock.elapsedRealtime()
             val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }.format(java.util.Date())
@@ -1021,17 +1022,20 @@ class CoreContext
                 Log.w("$TAG Old group chat server conversations not checked (${result.skipReason})")
                 return
             }
+            val elapsed = SystemClock.elapsedRealtime() - started
             if (result.deletedRooms > 0 || result.movedTexts > 0 || result.emptied.isNotEmpty()) {
                 Log.i(
-                    "$TAG Old group chat server conversations: [${result.deletedRooms}] removed, [${result.movedTexts}] text(s) of [${result.movedRooms}] moved to basic ones, [${result.emptied.size}] to delete"
+                    "$TAG Old group chat server conversations: [${result.deletedRooms}] removed, [${result.movedTexts}] text(s) of [${result.movedRooms}] moved to basic ones, [${result.emptied.size}] to delete, in [$elapsed] ms"
                 )
+            } else {
+                Log.i("$TAG Old group chat server conversations: none, checked in [$elapsed] ms")
             }
-            core.config.setString(
-                AbandonedChatRooms.CONFIG_SECTION,
-                AbandonedChatRooms.CONFIG_KEY,
-                AbandonedChatRooms.serialize(result.emptied).ifEmpty { null }
-            )
-            core.config.sync()
+            val stored = core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
+            val updated = AbandonedChatRooms.serialize(result.emptied).ifEmpty { null }
+            if (updated != stored.takeUnless { it.isNullOrEmpty() }) {
+                core.config.setString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, updated)
+                core.config.sync()
+            }
         }.onFailure {
             Log.e("$TAG Cleaning up old group chat server conversations failed (rolled back): $it")
         }

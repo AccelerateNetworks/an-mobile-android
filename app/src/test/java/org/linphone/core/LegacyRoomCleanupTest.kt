@@ -36,6 +36,7 @@ class LegacyRoomCleanupTest {
     private class JdbcSqlDriver(dbPath: String) : ConversationAliasMerger.SqlDriver {
         private val conn: Connection = DriverManager.getConnection("jdbc:sqlite:$dbPath")
         private var txSuccess = false
+        var transactions = 0
 
         override fun exec(sql: String) {
             conn.createStatement().use { it.execute(sql) }
@@ -69,6 +70,7 @@ class LegacyRoomCleanupTest {
         }
 
         override fun beginImmediateTransaction() {
+            transactions++
             txSuccess = false
             exec("BEGIN IMMEDIATE")
         }
@@ -218,6 +220,33 @@ class LegacyRoomCleanupTest {
         assertEquals(0, third.movedTexts)
         assertEquals(0, third.deletedRooms)
         assertEquals(listOf(listOf("6")), query(db, "SELECT COUNT(*) FROM conference_chat_message_event"))
+    }
+
+    @Test
+    fun `old conversations left as they are cost no transaction at the next starts`() {
+        val db = fixture()
+        val first = run(db, abandoned(stuckGroup))
+        run(db, first.emptied)
+        // left: the old 1-1 conversation with two other participants (9) and the group with a text (8)
+        assertEquals(listOf(listOf("8"), listOf("9")), query(db, "SELECT id FROM chat_room WHERE capabilities & 1 = 0 ORDER BY id"))
+        val (result, transactions) = JdbcSqlDriver(db.absolutePath).use {
+            LegacyRoomCleanup.run(it, abandoned(groupWithText), "sip", "2026-12-26 12:00:00") to it.transactions
+        }
+        assertEquals(0, transactions)
+        assertEquals(0, result.deletedRooms)
+        assertEquals(0, result.movedTexts)
+        assertEquals(emptyList<AbandonedChatRooms.Entry>(), result.emptied)
+    }
+
+    @Test
+    fun `an old 1-1 conversation already emptied stays in the list to delete without a transaction`() {
+        val db = fixture()
+        val first = run(db, emptyList())
+        val (second, transactions) = JdbcSqlDriver(db.absolutePath).use {
+            LegacyRoomCleanup.run(it, emptyList(), "sip", "2026-12-26 12:00:00") to it.transactions
+        }
+        assertEquals(0, transactions)
+        assertEquals(first.emptied, second.emptied)
     }
 
     @Test

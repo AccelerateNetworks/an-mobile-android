@@ -32,8 +32,10 @@ import org.linphone.utils.AbandonedChatRooms
  *    texts received keep their state, unread ones stay unread. Times are kept. The emptied conversation
  *    is returned so the app deletes it once started, which makes it leave it on the server.
  *
- * Gated on the same schema version as the merger; one transaction, rolled back if the message count
- * changes or the integrity or foreign key checks fail.
+ * Gated on the same schema version as the merger. What to do is read first; only when there is something
+ * to remove or move does it run, in one transaction, rolled back if the message count changes or the
+ * integrity or foreign key checks fail. Old 1-1 conversations it can't move (no other participant, or
+ * more than one) stay as they are and cost no transaction at the next starts.
  */
 object LegacyRoomCleanup {
     private val capBasic = ChatRoom.Capabilities.Basic.toInt()
@@ -70,43 +72,44 @@ object LegacyRoomCleanup {
             return Result(skipReason = "unsupported_events_version:$eventsVersion")
         }
 
-        val nonBasic = { rooms(db).filter { it.capabilities and capBasic == 0 } }
+        // Planned with reads only: the transaction and the integrity checks run only when something changes,
+        // not at every start for the old conversations that stay (more or fewer than one other participant)
+        val work = nonBasicRooms(db)
         val abandonedKeys = abandoned.mapTo(HashSet()) { it.key }
-        val work = nonBasic()
-        val hasWork = work.any {
-            AbandonedChatRooms.key(it.local, it.peer) in abandonedKeys || isLegacy(it.capabilities)
+        val toRemove = work.filter {
+            AbandonedChatRooms.key(it.local, it.peer) in abandonedKeys && messageCount(db, it.id) == 0L
         }
-        if (!hasWork) return Result()
+        val oneToOne = work.filter { isLegacy(it.capabilities) }.mapNotNull { room ->
+            val remote = remoteParticipants(db, room).singleOrNull() ?: return@mapNotNull null
+            val peerUri = ConversationAliasMerger.canonicalPeerUri(remote, preferredScheme) ?: return@mapNotNull null
+            room to peerUri
+        }
+        val toMove = oneToOne.filter { (room, _) -> room !in toRemove && messageCount(db, room.id) > 0L }
+        val emptied = oneToOne.filter { (room, _) -> room !in toRemove }.map { (room, _) ->
+            AbandonedChatRooms.Entry(room.local, room.peer)
+        }
+        if (toRemove.isEmpty() && toMove.isEmpty()) return Result(emptied = emptied)
 
         db.beginImmediateTransaction()
         try {
             val messagesBefore = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_event") ?: 0L
 
-            var deleted = 0
-            for (room in work) {
-                if (AbandonedChatRooms.key(room.local, room.peer) !in abandonedKeys) continue
-                if (messageCount(db, room.id) > 0L) continue
+            for (room in toRemove) {
                 db.execArgs(
                     "DELETE FROM event WHERE id IN (SELECT event_id FROM conference_event WHERE chat_room_id = ?)",
                     arrayOf(room.id)
                 )
                 db.execArgs("DELETE FROM chat_room WHERE id = ?", arrayOf(room.id))
-                deleted++
             }
 
             var movedRooms = 0
             var movedTexts = 0
-            val emptied = ArrayList<AbandonedChatRooms.Entry>()
-            for (room in nonBasic().filter { isLegacy(it.capabilities) }) {
-                val remote = remoteParticipants(db, room)
-                if (remote.size != 1) continue
-                val peerUri = ConversationAliasMerger.canonicalPeerUri(remote.first(), preferredScheme) ?: continue
+            for ((room, peerUri) in toMove) {
                 val moved = moveTexts(db, room, peerUri, nowIso)
                 if (moved > 0) {
                     movedRooms++
                     movedTexts += moved
                 }
-                emptied.add(AbandonedChatRooms.Entry(room.local, room.peer))
             }
 
             val messagesAfter = db.queryLong("SELECT COUNT(*) FROM conference_chat_message_event") ?: 0L
@@ -119,7 +122,7 @@ object LegacyRoomCleanup {
             if (fkIssues.isNotEmpty()) throw IllegalStateException("PRAGMA foreign_key_check failed: ${fkIssues.size}")
 
             db.setTransactionSuccessful()
-            return Result(deletedRooms = deleted, movedRooms = movedRooms, movedTexts = movedTexts, emptied = emptied)
+            return Result(deletedRooms = toRemove.size, movedRooms = movedRooms, movedTexts = movedTexts, emptied = emptied)
         } finally {
             db.endTransaction()
         }
@@ -128,12 +131,13 @@ object LegacyRoomCleanup {
     fun isLegacy(capabilities: Int): Boolean =
         capabilities and capOneToOne != 0 && capabilities and capConference != 0 && capabilities and capBasic == 0
 
-    private fun rooms(db: ConversationAliasMerger.SqlDriver): List<Room> = db.queryRows(
+    private fun nonBasicRooms(db: ConversationAliasMerger.SqlDriver): List<Room> = db.queryRows(
         """
         SELECT cr.id, cr.local_sip_address_id, l.value, p.value, cr.capabilities
         FROM chat_room cr
         JOIN sip_address l ON l.id = cr.local_sip_address_id
         JOIN sip_address p ON p.id = cr.peer_sip_address_id
+        WHERE (cr.capabilities & $capBasic) = 0
         """.trimIndent()
     ).mapNotNull { r ->
         Room(

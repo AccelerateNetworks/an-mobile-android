@@ -410,17 +410,17 @@ class CoreContext
 
                 provisioningAppliedEvent.postValue(Event(true))
                 corePreferences.firstLaunch = false
-                // The provisioning URI is fetched again at every start: say so only when the user applied one or
-                // when the fetched config changed something, not on a routine start
+                // The provisioning URI is fetched again at every start, and a served config can change on every
+                // fetch (tokens in URLs): only a link, QR code or typed URL the user applied gets the toast. The
+                // changed key names (never the values) are logged either way.
                 val before = configBeforeProvisioning
                 configBeforeProvisioning = null
                 val changed = before?.let {
                     ConfigChanges.changedKeys(it, core.config.dump()).filter { key -> key !in CONFIG_KEYS_WRITTEN_AT_START }
                 }
-                if (userApplied || changed == null || changed.isNotEmpty()) {
-                    Log.i(
-                        "$TAG Remote provisioning applied (asked by the user [$userApplied], changed ${changed?.let { "[${it.size}] key(s): ${it.take(20)}" } ?: "unknown"}), telling the user"
-                    )
+                val changes = changed?.let { "[${it.size}] key(s) changed: ${it.take(20)}" } ?: "changes unknown"
+                if (userApplied) {
+                    Log.i("$TAG Remote provisioning applied as asked by the user, $changes, telling the user")
                     showGreenToastEvent.postValue(
                         Event(
                             Pair(
@@ -430,7 +430,7 @@ class CoreContext
                         )
                     )
                 } else {
-                    Log.i("$TAG Remote provisioning applied, nothing changed, no toast")
+                    Log.i("$TAG Remote provisioning applied at start, $changes, no toast")
                 }
             } else if (status == ConfiguringState.Failed) {
                 showRedToastEvent.postValue(

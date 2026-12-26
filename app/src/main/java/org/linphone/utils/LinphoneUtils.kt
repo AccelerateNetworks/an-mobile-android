@@ -798,6 +798,50 @@ class LinphoneUtils {
             return !oneToOne && conference
         }
 
+        /** A conversation by its local and peer addresses as stored in the abandoned list, empty ones included. */
+        @WorkerThread
+        fun findChatRoomByAddresses(core: Core, local: String, peer: String): ChatRoom? {
+            val identifier = "${AbandonedChatRooms.normalize(peer)}##${AbandonedChatRooms.normalize(local)}"
+            core.searchChatRoomByIdentifier(identifier)?.let { return it }
+            val localAddress = core.interpretUrl(local, false) ?: return null
+            val peerAddress = core.interpretUrl(peer, false) ?: return null
+            val params: ConferenceParams? = null
+            return core.searchChatRoom(params, localAddress, peerAddress, arrayOfNulls<Address>(0))
+        }
+
+        /**
+         * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]): left out of the lists, deleted again on
+         * the next start and, if the SDK still keeps it, removed from the database before the one after.
+         */
+        @WorkerThread
+        fun addAbandonedChatRoom(chatRoom: ChatRoom): Boolean {
+            val peer = chatRoom.peerAddress.asStringUriOnly()
+            val local = chatRoom.localAddress.asStringUriOnly()
+            if (!AbandonedChatRooms.isStorable(peer)) return false
+            val config = coreContext.core.config
+            val entries = AbandonedChatRooms.parse(config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null))
+            val entry = AbandonedChatRooms.Entry(local, peer)
+            if (entries.none { it.key == entry.key }) {
+                config.setString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, AbandonedChatRooms.serialize(entries + entry))
+                config.sync()
+                Log.i("$TAG Conversation [${getConversationId(chatRoom)}] added to the abandoned list")
+            }
+            return true
+        }
+
+        /** The keys of the abandoned list, see [AbandonedChatRooms]. */
+        @WorkerThread
+        fun getAbandonedChatRoomKeys(): Set<String> {
+            val stored = coreContext.core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
+            return AbandonedChatRooms.parse(stored).mapTo(HashSet()) { it.key }
+        }
+
+        @WorkerThread
+        fun isAbandoned(chatRoom: ChatRoom, keys: Set<String>): Boolean {
+            if (keys.isEmpty() || chatRoom.hasCapability(ChatRoom.Capabilities.Basic.toInt())) return false
+            return AbandonedChatRooms.key(chatRoom.localAddress.asStringUriOnly(), chatRoom.peerAddress.asStringUriOnly()) in keys
+        }
+
         /** A 1-1 conversation an earlier version made on the group chat server, see [LegacyOneToOneRooms]. */
         @WorkerThread
         fun isLegacyOneToOne(chatRoom: ChatRoom): Boolean {

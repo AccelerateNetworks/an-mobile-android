@@ -55,6 +55,7 @@ import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
 import org.linphone.telecom.TelecomManager
+import org.linphone.utils.AbandonedChatRooms
 import org.linphone.utils.ActivityMonitor
 import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioUtils
@@ -967,6 +968,7 @@ class CoreContext
         }
 
         computeUserAgent()
+        cleanUpLegacyChatRooms()
         runCatching {
             val dbPath = core.config.getString(
                 "storage",
@@ -994,9 +996,70 @@ class CoreContext
         networkMonitor?.start()
     }
 
+    /**
+     * Before the Core starts: removes the conversations the app gave up on that the SDK kept, and moves the texts
+     * of old 1-1 conversations on the group chat server to their number's basic conversation (LegacyRoomCleanup).
+     * The emptied ones go in the abandoned list, deleted once the Core is started (deleteAbandonedChatRooms).
+     */
+    @WorkerThread
+    private fun cleanUpLegacyChatRooms() {
+        runCatching {
+            val dbPath = core.config.getString("storage", "uri", "${context.filesDir.absolutePath}/linphone.db").orEmpty()
+            val file = java.io.File(dbPath)
+            if (!file.exists() || file.length() == 0L) return
+            val abandoned = AbandonedChatRooms.parse(
+                core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
+            )
+            val scheme = core.config.getString("app", "chat_peer_scheme", "sip").orEmpty().ifEmpty { "sip" }
+            val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+            val result = ConversationAliasMerger.AndroidSqliteDriver(dbPath).use { db ->
+                LegacyRoomCleanup.run(db, abandoned, scheme, now)
+            }
+            if (result.skipReason != null) {
+                Log.w("$TAG Old group chat server conversations not checked (${result.skipReason})")
+                return
+            }
+            if (result.deletedRooms > 0 || result.movedTexts > 0 || result.emptied.isNotEmpty()) {
+                Log.i(
+                    "$TAG Old group chat server conversations: [${result.deletedRooms}] removed, [${result.movedTexts}] text(s) of [${result.movedRooms}] moved to basic ones, [${result.emptied.size}] to delete"
+                )
+            }
+            core.config.setString(
+                AbandonedChatRooms.CONFIG_SECTION,
+                AbandonedChatRooms.CONFIG_KEY,
+                AbandonedChatRooms.serialize(result.emptied).ifEmpty { null }
+            )
+            core.config.sync()
+        }.onFailure {
+            Log.e("$TAG Cleaning up old group chat server conversations failed (rolled back): $it")
+        }
+    }
+
+    /** Deletes the conversations in the abandoned list, which makes the app leave them on the group chat server. */
+    @WorkerThread
+    private fun deleteAbandonedChatRooms() {
+        val entries = AbandonedChatRooms.parse(
+            core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
+        )
+        for (entry in entries) {
+            val room = LinphoneUtils.findChatRoomByAddresses(core, entry.local, entry.peer) ?: continue
+            val state = room.state
+            if (state == ChatRoom.State.Deleted || state == ChatRoom.State.Terminated ||
+                state == ChatRoom.State.TerminationPending
+            ) {
+                continue
+            }
+            Log.i("$TAG Deleting abandoned conversation [${LinphoneUtils.getConversationId(room)}] (state [$state])")
+            core.deleteChatRoom(room)
+        }
+    }
+
     @WorkerThread
     fun onCoreStarted() {
         Log.i("$TAG Core started, updating configuration if required")
+        deleteAbandonedChatRooms()
         runCatching {
             val dbPath = core.config.getString(
                 "storage",

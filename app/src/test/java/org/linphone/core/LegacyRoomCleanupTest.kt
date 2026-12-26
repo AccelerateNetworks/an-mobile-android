@@ -250,6 +250,26 @@ class LegacyRoomCleanupTest {
     }
 
     @Test
+    fun `an abandoned conversation is removed only once its leave was tried`() {
+        val db = fixture()
+        val first = JdbcSqlDriver(db.absolutePath).use {
+            LegacyRoomCleanup.run(it, abandoned(stuckGroup), "sip", "2026-12-26 12:00:00", emptySet())
+        }
+        // nothing tried yet: the stuck group stays, kept in the list with the two emptied ones
+        assertEquals(0, first.deletedRooms)
+        assertEquals(listOf(legacy0101, legacy0177, stuckGroup), first.emptied.map { it.peer })
+        assertEquals(listOf(listOf("1")), query(db, "SELECT COUNT(*) FROM chat_room WHERE id = 7"))
+
+        val tried = setOf(AbandonedChatRooms.key(local, legacy0101))
+        val second = JdbcSqlDriver(db.absolutePath).use {
+            LegacyRoomCleanup.run(it, first.emptied, "sip", "2026-12-26 12:00:00", tried)
+        }
+        assertEquals(1, second.deletedRooms)
+        assertEquals(listOf(legacy0177, stuckGroup), second.emptied.map { it.peer })
+        assertEquals(listOf(listOf("6"), listOf("7")), query(db, "SELECT id FROM chat_room WHERE id IN (5, 6, 7) ORDER BY id"))
+    }
+
+    @Test
     fun `an unknown schema is left untouched`() {
         val db = fixture()
         query(db, "SELECT 1")

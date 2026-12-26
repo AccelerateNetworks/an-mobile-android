@@ -25,7 +25,8 @@ import org.linphone.utils.AbandonedChatRooms
  * Runs on the database before the Core starts, like ConversationAliasMerger:
  *
  * 1. Removes the conversations in the abandoned list (AbandonedChatRooms) that the app already asked the
- *    SDK to delete and that are still there, when they hold no text.
+ *    SDK to delete and that are still there, when they hold no text and their key is in [removable] (null: any),
+ *    the ones whose leave was tried; the others stay in the list until it is.
  * 2. Moves the texts of each old 1-1 conversation on the group chat server (Conference | OneToOne, not
  *    Basic) into the basic conversation of its number, which is made if missing. The group chat server
  *    never delivered them, so texts sent are marked not delivered (the user can resend them to the PBX);
@@ -49,7 +50,10 @@ object LegacyRoomCleanup {
         val deletedRooms: Int = 0,
         val movedRooms: Int = 0,
         val movedTexts: Int = 0,
-        /** Old 1-1 conversations now without texts: the app deletes them once registered. */
+        /**
+         * Conversations still to leave: the old 1-1 ones now without texts, and the abandoned ones without texts
+         * that weren't removable. The app deletes them once registered.
+         */
         val emptied: List<AbandonedChatRooms.Entry> = emptyList()
     )
 
@@ -60,6 +64,7 @@ object LegacyRoomCleanup {
         abandoned: List<AbandonedChatRooms.Entry>,
         preferredScheme: String,
         nowIso: String,
+        removable: Set<String>? = null,
         supportedEventsVersions: Set<Long> = setOf(ConversationAliasMerger.SUPPORTED_EVENTS_SCHEMA_VERSION)
     ): Result {
         db.exec("PRAGMA foreign_keys = ON")
@@ -76,16 +81,19 @@ object LegacyRoomCleanup {
         // not at every start for the old conversations that stay (more or fewer than one other participant)
         val work = nonBasicRooms(db)
         val abandonedKeys = abandoned.mapTo(HashSet()) { it.key }
-        val toRemove = work.filter {
-            AbandonedChatRooms.key(it.local, it.peer) in abandonedKeys && messageCount(db, it.id) == 0L
-        }
+        val counts = HashMap<Long, Long>()
+        val count = { room: Room -> counts.getOrPut(room.id) { messageCount(db, room.id) } }
+        val abandonedEmpty = work.filter { AbandonedChatRooms.key(it.local, it.peer) in abandonedKeys && count(it) == 0L }
+        val toRemove = abandonedEmpty.filter { removable == null || AbandonedChatRooms.key(it.local, it.peer) in removable }
         val oneToOne = work.filter { isLegacy(it.capabilities) }.mapNotNull { room ->
             val remote = remoteParticipants(db, room).singleOrNull() ?: return@mapNotNull null
             val peerUri = ConversationAliasMerger.canonicalPeerUri(remote, preferredScheme) ?: return@mapNotNull null
             room to peerUri
         }
-        val toMove = oneToOne.filter { (room, _) -> room !in toRemove && messageCount(db, room.id) > 0L }
-        val emptied = oneToOne.filter { (room, _) -> room !in toRemove }.map { (room, _) ->
+        val toMove = oneToOne.filter { (room, _) -> room !in toRemove && count(room) > 0L }
+        // Still to leave: the old 1-1 ones (emptied now or before) and the abandoned ones kept for their leave
+        val legacyKept = oneToOne.map { it.first }.filter { it !in toRemove }
+        val emptied = (legacyKept + abandonedEmpty.filter { it !in toRemove && it !in legacyKept }).map { room ->
             AbandonedChatRooms.Entry(room.local, room.peer)
         }
         if (toRemove.isEmpty() && toMove.isEmpty()) return Result(emptied = emptied)

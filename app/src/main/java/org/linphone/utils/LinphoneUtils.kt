@@ -830,8 +830,9 @@ class LinphoneUtils {
         }
 
         /**
-         * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]): left out of the lists, deleted again when
-         * its account registers and, if the SDK still keeps it, removed from the database at the next start.
+         * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]), its leave tried: left out of the lists,
+         * deleted again when its account registers and, if the SDK still keeps it, removed from the database at the
+         * next start.
          */
         @WorkerThread
         fun addAbandonedChatRoom(chatRoom: ChatRoom): Boolean {
@@ -846,7 +847,20 @@ class LinphoneUtils {
                 config.sync()
                 Log.i("$TAG Conversation [${getConversationId(chatRoom)}] added to the abandoned list")
             }
+            // Only called once the app asked the SDK to delete it, which is the leave
+            markLeaveTried(entry.key)
             return true
+        }
+
+        /** The leave of the abandoned conversation [key] was tried: a later start may remove it from the database. */
+        @WorkerThread
+        fun markLeaveTried(key: String) {
+            val config = coreContext.core.config
+            val tried = AbandonedChatRooms.parseKeys(config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY_LEAVE_TRIED, null))
+            if (key !in tried) {
+                config.setString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY_LEAVE_TRIED, AbandonedChatRooms.serializeKeys(tried + key))
+                config.sync()
+            }
         }
 
         /** The keys of the abandoned list, see [AbandonedChatRooms]. */

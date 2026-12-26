@@ -1047,8 +1047,18 @@ class CoreContext
             val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }.format(java.util.Date())
+            val config = core.config
+            val section = AbandonedChatRooms.CONFIG_SECTION
+            val tried = AbandonedChatRooms.parseKeys(config.getString(section, AbandonedChatRooms.CONFIG_KEY_LEAVE_TRIED, null))
+            val startsUnregistered = config.getInt(section, AbandonedChatRooms.CONFIG_KEY_STARTS_UNREGISTERED, 0)
+            // Removed from the database only once their leave was tried, so the server stops holding texts for them;
+            // after GIVE_UP_STARTS starts in a row without registering, whatever their leave
+            val giveUp = startsUnregistered >= AbandonedChatRooms.GIVE_UP_STARTS
+            if (giveUp && abandoned.isNotEmpty()) {
+                Log.w("$TAG [$startsUnregistered] starts without registering, abandoned conversations removed even if not left")
+            }
             val result = ConversationAliasMerger.AndroidSqliteDriver(dbPath).use { db ->
-                LegacyRoomCleanup.run(db, abandoned, scheme, now)
+                LegacyRoomCleanup.run(db, abandoned, scheme, now, if (giveUp) null else tried)
             }
             if (result.skipReason != null) {
                 Log.w("$TAG Old group chat server conversations not checked (${result.skipReason})")
@@ -1062,12 +1072,28 @@ class CoreContext
             } else {
                 Log.i("$TAG Old group chat server conversations: none, checked in [$elapsed] ms")
             }
-            val stored = core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
+            var changed = false
+            val stored = config.getString(section, AbandonedChatRooms.CONFIG_KEY, null)
             val updated = AbandonedChatRooms.serialize(result.emptied).ifEmpty { null }
             if (updated != stored.takeUnless { it.isNullOrEmpty() }) {
-                core.config.setString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, updated)
-                core.config.sync()
+                config.setString(section, AbandonedChatRooms.CONFIG_KEY, updated)
+                changed = true
             }
+            // Tried keys are kept only for the conversations still in the list
+            val keys = result.emptied.mapTo(HashSet()) { it.key }
+            val triedKept = tried.filter { it in keys }
+            if (triedKept.size != tried.size) {
+                val value = AbandonedChatRooms.serializeKeys(triedKept).takeIf { it.isNotEmpty() }
+                config.setString(section, AbandonedChatRooms.CONFIG_KEY_LEAVE_TRIED, value)
+                changed = true
+            }
+            // Counted until an account registers (deleteAbandonedChatRooms resets it)
+            val starts = if (keys.isEmpty()) 0 else startsUnregistered + 1
+            if (starts != startsUnregistered) {
+                config.setInt(section, AbandonedChatRooms.CONFIG_KEY_STARTS_UNREGISTERED, starts)
+                changed = true
+            }
+            if (changed) config.sync()
         }.onFailure {
             Log.e("$TAG Cleaning up old group chat server conversations failed (rolled back): $it")
         }
@@ -1085,6 +1111,10 @@ class CoreContext
             core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
         )
         if (entries.isEmpty()) return
+        if (core.config.getInt(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY_STARTS_UNREGISTERED, 0) != 0) {
+            core.config.setInt(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY_STARTS_UNREGISTERED, 0)
+            core.config.sync()
+        }
         val accountLocal = AbandonedChatRooms.normalize(account.params.identityAddress?.asStringUriOnly() ?: return)
         for (entry in entries) {
             if (AbandonedChatRooms.normalize(entry.local) != accountLocal) continue
@@ -1116,6 +1146,7 @@ class CoreContext
         Log.i(
             "$TAG Deleting abandoned conversation [${LinphoneUtils.getConversationId(room)}] (state [$state], attempt [${attempts + 1}])"
         )
+        LinphoneUtils.markLeaveTried(entry.key)
         core.deleteChatRoom(room)
     }
 

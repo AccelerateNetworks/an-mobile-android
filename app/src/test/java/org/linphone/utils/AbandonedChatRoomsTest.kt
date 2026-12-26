@@ -61,4 +61,12 @@ class AbandonedChatRoomsTest {
         assertFalse(AbandonedChatRooms.isStorable("sip:@example.org"))
         assertTrue(AbandonedChatRooms.isStorable("sip:chatroom-a@example.org;transport=tcp"))
     }
+
+    @Test
+    fun `tried keys round trip sorted and without blanks`() {
+        val keys = AbandonedChatRooms.parseKeys(" b|x  a|y ")
+        assertEquals(listOf("a|y", "b|x"), keys.toList())
+        assertEquals("a|y b|x", AbandonedChatRooms.serializeKeys(keys))
+        assertEquals(emptySet<String>(), AbandonedChatRooms.parseKeys(null))
+    }
 }

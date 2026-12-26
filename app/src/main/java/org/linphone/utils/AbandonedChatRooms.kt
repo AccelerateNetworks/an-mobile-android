@@ -23,13 +23,25 @@ package org.linphone.utils
  * Conversations on the group chat server the app gave up on and must remove: a group the server never
  * finished creating, and the old 1-1 conversations whose texts were moved to their number's basic
  * conversation. Deleting one makes the app leave it on the server, but when the server doesn't take the
- * leave the SDK keeps it (back to Created): the next start then removes it from the database
- * (LegacyRoomCleanup). Stored in [app] abandoned_chat_rooms as "local|peer" items separated by spaces (a config
+ * leave the SDK keeps it (back to Created): a later start then removes it from the database (LegacyRoomCleanup),
+ * once its leave was tried while registered, or after [GIVE_UP_STARTS] starts without registering. Stored in [app] abandoned_chat_rooms as "local|peer" items separated by spaces (a config
  * value is one line); addresses are kept as the SDK gave them and compared without their URI parameters.
  */
 object AbandonedChatRooms {
     const val CONFIG_SECTION = "app"
     const val CONFIG_KEY = "abandoned_chat_rooms"
+
+    /** Keys (see [key]) of the conversations whose leave was tried while their account was registered. */
+    const val CONFIG_KEY_LEAVE_TRIED = "abandoned_leave_tried"
+
+    /** Starts in a row with conversations in the list and no account registering. */
+    const val CONFIG_KEY_STARTS_UNREGISTERED = "abandoned_starts_unregistered"
+
+    /**
+     * After that many starts without registering, the conversations are removed from the database even though
+     * their leave was never tried: the server is gone or the account can't register any more.
+     */
+    const val GIVE_UP_STARTS = 5
 
     data class Entry(val local: String, val peer: String) {
         val key: String get() = key(local, peer)
@@ -65,6 +77,11 @@ object AbandonedChatRooms {
 
     fun serialize(entries: List<Entry>): String =
         entries.distinctBy { it.key }.joinToString(" ") { "${it.local}|${it.peer}" }
+
+    fun parseKeys(stored: String?): Set<String> =
+        stored.orEmpty().split(' ').map { it.trim() }.filter { it.isNotEmpty() }.toSortedSet()
+
+    fun serializeKeys(keys: Collection<String>): String = keys.toSortedSet().joinToString(" ")
 
     /** A peer the SDK gives before the server named the conversation ("sip:" or no user) can't be stored. */
     fun isStorable(peer: String): Boolean {

@@ -519,7 +519,15 @@ class ContactsManager
     private fun findFriendByPhoneNumberIndexed(number: String): Friend? {
         val account = LinphoneUtils.getDefaultAccount() ?: return coreContext.core.findFriendByPhoneNumber(number)
         val index = phoneNumberIndex ?: HashMap<String, Friend>().also { built ->
-            for (list in coreContext.core.friendsLists) {
+            // the user's own contacts win over the provisioned directory, which wins over the remote search cache
+            val lists = coreContext.core.friendsLists.sortedBy {
+                when (it.type) {
+                    FriendList.Type.VCard4 -> 1
+                    FriendList.Type.ApplicationCache -> 2
+                    else -> 0
+                }
+            }
+            for (list in lists) {
                 for (friend in list.friends) {
                     for (phone in friend.phoneNumbers) {
                         for (key in phoneNumberKeys(phone, account)) built.putIfAbsent(key, friend)

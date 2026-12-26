@@ -36,6 +36,7 @@ import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.Content
 import org.linphone.core.EventLog
 import org.linphone.core.Friend
+import org.linphone.core.PhoneReadNotices
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.contacts.model.ContactAvatarModel
 import org.linphone.utils.AppUtils
@@ -232,7 +233,7 @@ class ConversationModel
     @UiThread
     fun markAsRead() {
         coreContext.postOnCoreThread {
-            chatRoom.markAsRead()
+            PhoneReadNotices.markAsRead(coreContext.core, chatRoom)
             unreadMessageCount.postValue(chatRoom.unreadMessagesCount)
             Log.i("$TAG Conversation [$id] has been marked as read")
         }

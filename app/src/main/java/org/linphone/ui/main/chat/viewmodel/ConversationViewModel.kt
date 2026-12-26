@@ -38,6 +38,7 @@ import org.linphone.core.ChatRoom.HistoryFilter
 import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.EventLog
 import org.linphone.core.Friend
+import org.linphone.core.PhoneReadNotices
 import org.linphone.core.SearchDirection
 import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
@@ -499,7 +500,7 @@ class ConversationViewModel
         coreContext.postOnCoreThread {
             if (chatRoom.unreadMessagesCount == 0) return@postOnCoreThread
             Log.i("$TAG Marking chat room as read")
-            chatRoom.markAsRead()
+            PhoneReadNotices.markAsRead(coreContext.core, chatRoom)
         }
     }
 

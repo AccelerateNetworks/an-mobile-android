@@ -54,6 +54,7 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.ConferenceInfo
 import org.linphone.core.Content
 import org.linphone.core.Factory
+import org.linphone.core.PhoneReadNotices
 import org.linphone.core.Player
 import org.linphone.core.PlayerListener
 import org.linphone.core.history.HistoryApi
@@ -401,7 +402,7 @@ class MessageModel
     fun markAsRead() {
         coreContext.postOnCoreThread {
             Log.i("$TAG Marking chat message with ID [$id] as read")
-            chatMessage.markAsRead()
+            PhoneReadNotices.markAsRead(coreContext.core, chatMessage)
         }
     }
 
@@ -608,10 +609,12 @@ class MessageModel
                         }
                         coreContext.postOnCoreThread {
                             if (fresh != null) chatMessage.setImportedFileUrl(fresh)
+                            PhoneReadNotices.watchDownload(chatMessage)
                             chatMessage.downloadContent(content)
                         }
                     }.start()
                 } else {
+                    PhoneReadNotices.watchDownload(chatMessage)
                     chatMessage.downloadContent(content)
                 }
             } else {

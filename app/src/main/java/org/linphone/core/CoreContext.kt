@@ -241,6 +241,23 @@ class CoreContext
     private val lastLeaveAt = HashMap<String, Long>()
     private var configBeforeProvisioning: String? = null
 
+    // No delivered notice to a phone number: the SDK checks the Core-wide switch right after these callbacks
+    private val phoneNoticesListener = object : CoreListenerStub() {
+        @WorkerThread
+        override fun onMessageReceived(core: Core, chatRoom: ChatRoom, message: ChatMessage) {
+            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom)
+            PhoneReadNotices.watchDownloads(chatRoom, arrayOf(message))
+            coreThread.post { PhoneReadNotices.afterDeliveredNotices(core) }
+        }
+
+        @WorkerThread
+        override fun onMessagesReceived(core: Core, chatRoom: ChatRoom, messages: Array<out ChatMessage?>) {
+            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom)
+            PhoneReadNotices.watchDownloads(chatRoom, messages)
+            coreThread.post { PhoneReadNotices.afterDeliveredNotices(core) }
+        }
+    }
+
     private val coreListener = object : CoreListenerStub() {
         @WorkerThread
         override fun onPushNotificationReceived(core: Core, payload: String?) {
@@ -878,6 +895,8 @@ class CoreContext
         }
         core.isAutoIterateEnabled = true
         core.addListener(coreListener)
+        PhoneReadNotices.recover(core)
+        core.addListener(phoneNoticesListener)
 
         defaultAccountHasVideoConferenceFactoryUri = core.defaultAccount?.params?.audioVideoConferenceFactoryAddress != null
 
@@ -1029,8 +1048,26 @@ class CoreContext
         contactsManager.takeOverPresenceSwitch(core)
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         snapshotConfigForProvisioning()
+        clearOwedPhoneNotices()
         core.start()
         networkMonitor?.start()
+    }
+
+    /**
+     * Before every Core start: the Core sends each delivered notice the database still owes, and texts from phone
+     * numbers owe none (PhoneNumberPeer.clearOwed).
+     */
+    @WorkerThread
+    private fun clearOwedPhoneNotices() {
+        runCatching {
+            val dbPath = core.config.getString("storage", "uri", "${context.filesDir.absolutePath}/linphone.db").orEmpty()
+            val file = java.io.File(dbPath)
+            if (!file.exists() || file.length() == 0L) return
+            val cleared = ConversationAliasMerger.AndroidSqliteDriver(dbPath).use { PhoneNumberPeer.clearOwed(it) }
+            if (cleared > 0) Log.i("$TAG Cleared [$cleared] delivered/read notice(s) owed to phone numbers")
+        }.onFailure {
+            Log.e("$TAG Clearing notices owed to phone numbers failed: $it")
+        }
     }
 
     /**
@@ -1676,6 +1713,7 @@ class CoreContext
         Log.i("$TAG Restarting Core to fetch remote provisioning")
         core.stop()
         snapshotConfigForProvisioning()
+        clearOwedPhoneNotices()
         core.start()
     }
 

@@ -29,6 +29,7 @@ import android.os.Looper
 import android.os.SystemClock
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.core.AudioDevice
+import org.linphone.core.PhoneReadNotices
 import org.linphone.core.tools.Log
 import org.linphone.utils.AudioUtils
 import org.linphone.utils.LinphoneUtils
@@ -182,7 +183,7 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
                 Log.i("$TAG Reply sent for notif id [$notificationId]")
             } else if (action == NotificationsManager.INTENT_MARK_MESSAGE_AS_READ_NOTIF_ACTION) {
                 Log.i("$TAG Marking chat room from notification id [$notificationId] as read")
-                room.markAsRead()
+                PhoneReadNotices.markAsRead(coreContext.core, room)
                 if (!coreContext.notificationsManager.dismissChatNotification(room)) {
                     Log.w(
                         "$TAG Notifications Manager failed to cancel notification"

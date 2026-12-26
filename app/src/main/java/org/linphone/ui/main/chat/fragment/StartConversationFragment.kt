@@ -26,6 +26,7 @@ import android.view.ViewGroup
 import androidx.annotation.UiThread
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.linphone.R
 import org.linphone.core.tools.Log
 import org.linphone.databinding.StartChatFragmentBinding
@@ -99,6 +100,17 @@ class StartConversationFragment : GenericAddressPickerFragment() {
             }
         }
 
+        viewModel.groupCreationFailedEvent.observe(viewLifecycleOwner) {
+            it.consume { message ->
+                Log.w("$TAG Group conversation wasn't created, telling the user why")
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.conversation_group_creation_failed_title)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }
+
         viewModel.defaultAccountChangedEvent.observe(viewLifecycleOwner) {
             it.consume {
                 viewModel.updateGroupChatButtonVisibility()
@@ -107,7 +119,12 @@ class StartConversationFragment : GenericAddressPickerFragment() {
     }
 
     private fun showGroupConversationSubjectDialog() {
-        val model = GroupSetOrEditSubjectDialogModel("", isGroupConversation = true)
+        // After a failed attempt the subject typed then is offered again
+        val model = GroupSetOrEditSubjectDialogModel(
+            viewModel.subject.value.orEmpty(),
+            isGroupConversation = true,
+            isEdit = false
+        )
 
         val dialog = DialogUtils.getSetOrEditGroupSubjectDialog(
             requireContext(),

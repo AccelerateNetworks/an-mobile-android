@@ -532,6 +532,12 @@
     <string name="conversation_failed_to_play_voice_recording_message">Impossibile riprodurre il messaggio vocale.</string>
     <string name="conversation_message_deleted_toast">Il messaggio è stato eliminato</string>
     <string name="conversation_failed_to_create_toast">Creazione della conversazione non riuscita.</string>
+    <string name="conversation_group_creation_failed_title">Gruppo non creato</string>
+    <string name="conversation_group_creation_failed_refused">Il server dei gruppi ha rifiutato questo gruppo.</string>
+    <string name="conversation_group_creation_failed_no_answer">Il server dei gruppi non ha risposto.</string>
+    <string name="conversation_group_creation_failed_offline">Al momento non sei connesso, quindi non è stato possibile creare il gruppo.</string>
+    <string name="conversation_group_creation_failed_local">L\'app non è riuscita a preparare questo gruppo.</string>
+    <string name="conversation_group_creation_failed_kept">Il nome del gruppo e i partecipanti sono conservati: tocca di nuovo il pulsante per riprovare.</string>
     <string name="conversation_ephemeral_messages_disabled_toast">I messaggi effimeri sono stati disattivati</string>
     <string name="conversation_ephemeral_messages_lifetime_changed_toast">La durata dei messaggi effimeri è cambiata</string>
     <string name="conversation_voice_recording_max_duration_reached_toast">Durata massima raggiunta</string>

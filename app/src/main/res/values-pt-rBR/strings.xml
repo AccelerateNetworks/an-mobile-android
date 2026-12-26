@@ -696,6 +696,12 @@
     <string name="conversation_failed_to_play_voice_recording_message">A gravação de voz não pode ser reproduzida!</string>
     <string name="conversation_message_deleted_toast">A mensagem foi excluída</string>
     <string name="conversation_failed_to_create_toast">Falha ao criar conversa!</string>
+    <string name="conversation_group_creation_failed_title">Grupo não criado</string>
+    <string name="conversation_group_creation_failed_refused">O servidor de grupos recusou este grupo.</string>
+    <string name="conversation_group_creation_failed_no_answer">O servidor de grupos não respondeu.</string>
+    <string name="conversation_group_creation_failed_offline">Você não está conectado agora, então o grupo não pôde ser criado.</string>
+    <string name="conversation_group_creation_failed_local">O aplicativo não conseguiu preparar este grupo.</string>
+    <string name="conversation_group_creation_failed_kept">O nome do grupo e os participantes foram mantidos: toque no botão de novo para tentar outra vez.</string>
     <string name="conversation_invalid_participant_due_to_security_mode_toast">Não é possível criar conversa com um participante que não está no mesmo domínio devido a restrições de segurança!</string>
     <string name="conversation_media_not_found_toast">A mídia selecionada não foi encontrada</string>
     <string name="conversation_info_dialog_delete_all_call_logs_title">Você realmente quer excluir todas as mensagens?</string>

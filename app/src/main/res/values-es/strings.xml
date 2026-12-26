@@ -355,4 +355,10 @@
     <string name="generic_address_picker_favorites_list_title">Favoritos</string>
     <string name="generic_address_picker_suggestions_list_title">Sugerencias</string>
     <string name="content_description_contact_edit">Modificar contacto</string>
+    <string name="conversation_group_creation_failed_title">Grupo no creado</string>
+    <string name="conversation_group_creation_failed_refused">El servidor de grupos rechazó este grupo.</string>
+    <string name="conversation_group_creation_failed_no_answer">El servidor de grupos no respondió.</string>
+    <string name="conversation_group_creation_failed_offline">No está conectado en este momento, por lo que no se pudo crear el grupo.</string>
+    <string name="conversation_group_creation_failed_local">La aplicación no pudo preparar este grupo.</string>
+    <string name="conversation_group_creation_failed_kept">El nombre del grupo y los participantes se conservan: toque el botón de nuevo para reintentar.</string>
 </resources>

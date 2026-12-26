@@ -28,9 +28,10 @@ class GroupSetOrEditSubjectDialogModel
     @UiThread
     constructor(
     initialSubject: String,
-    val isGroupConversation: Boolean
+    val isGroupConversation: Boolean,
+    // A new group's subject kept from a failed attempt is still a new group, not a rename
+    val isEdit: Boolean = initialSubject.isNotEmpty()
 ) {
-    val isEdit = initialSubject.isNotEmpty()
 
     val subject = MutableLiveData<String>()
 

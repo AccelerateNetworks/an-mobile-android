@@ -676,6 +676,12 @@
     <string name="conversation_failed_to_play_voice_recording_message">Spraakopname kan niet worden afgespeeld!</string>
     <string name="conversation_message_deleted_toast">Bericht is verwijderd</string>
     <string name="conversation_failed_to_create_toast">Gesprek aanmaken mislukt!</string>
+    <string name="conversation_group_creation_failed_title">Groep niet aangemaakt</string>
+    <string name="conversation_group_creation_failed_refused">De groepsserver heeft deze groep geweigerd.</string>
+    <string name="conversation_group_creation_failed_no_answer">De groepsserver gaf geen antwoord.</string>
+    <string name="conversation_group_creation_failed_offline">U bent nu niet verbonden, dus de groep kon niet worden aangemaakt.</string>
+    <string name="conversation_group_creation_failed_local">De app kon deze groep niet klaarzetten.</string>
+    <string name="conversation_group_creation_failed_kept">De groepsnaam en deelnemers blijven bewaard: tik nogmaals op de knop om het opnieuw te proberen.</string>
     <string name="conversation_media_not_found_toast">Geselecteerde media niet gevonden</string>
     <string name="conversation_subject_changed_toast">Gespreksonderwerp is veranderd</string>
     <string name="conversation_ephemeral_messages_enabled_toast">Tijdelijke berichten zijn ingeschakeld</string>

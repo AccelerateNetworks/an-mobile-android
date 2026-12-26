@@ -30,8 +30,11 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.ChatRoomListenerStub
 import org.linphone.core.Conference
 import org.linphone.core.Friend
+import org.linphone.core.RegistrationState
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.viewmodel.AddressSelectionViewModel
+import org.linphone.utils.AppUtils
+import org.linphone.utils.ChatRoomCreationGuard
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
 
@@ -41,6 +44,7 @@ class StartConversationViewModel
     companion object {
         private const val TAG = "[Start Conversation ViewModel]"
         private const val CREATION_TIMEOUT_MS = 30_000L
+        private const val FAILED_ROOM_DELETE_DELAY_MS = 500L
     }
 
     val hideGroupChatButton = MutableLiveData<Boolean>()
@@ -54,6 +58,13 @@ class StartConversationViewModel
     val chatRoomCreatedEvent: MutableLiveData<Event<String>> by lazy {
         MutableLiveData()
     }
+
+    // Why a new group could not be made; the screen keeps its subject and participants for a retry
+    val groupCreationFailedEvent: MutableLiveData<Event<String>> by lazy {
+        MutableLiveData()
+    }
+
+    private enum class CreationFailure { REFUSED, NO_ANSWER, LOCAL }
 
     private val chatRoomListener = object : ChatRoomListenerStub() {
         @WorkerThread
@@ -78,7 +89,7 @@ class StartConversationViewModel
                 // The server can refuse the new room and the SDK then goes straight from
                 // CreationPending to Deleted without CreationFailed: stop waiting on any end state
                 Log.e("$TAG Conversation [$id] creation has failed (state [$state])!")
-                failCreation(chatRoom)
+                failCreation(chatRoom, CreationFailure.REFUSED)
             }
         }
     }
@@ -97,17 +108,59 @@ class StartConversationViewModel
                 Log.e(
                     "$TAG Conversation [${chatRoom.subjectUtf8}] still not created after ${CREATION_TIMEOUT_MS / 1000}s (state [${chatRoom.state}]), giving up"
                 )
-                failCreation(chatRoom)
+                failCreation(chatRoom, CreationFailure.NO_ANSWER)
             }
         }, CREATION_TIMEOUT_MS)
     }
 
     @WorkerThread
-    private fun failCreation(chatRoom: ChatRoom) {
-        chatRoom.removeListener(chatRoomListener)
-        if (pendingChatRoom == chatRoom) pendingChatRoom = null
+    private fun failCreation(chatRoom: ChatRoom?, failure: CreationFailure) {
+        val isGroup = chatRoom == null || !chatRoom.hasCapability(ChatRoom.Capabilities.OneToOne.toInt())
+        if (chatRoom != null) {
+            chatRoom.removeListener(chatRoomListener)
+            if (pendingChatRoom == chatRoom) pendingChatRoom = null
+            removeFailedChatRoom(chatRoom)
+        }
         operationInProgress.postValue(false)
-        showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
+        if (!isGroup) {
+            showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
+            return
+        }
+
+        val core = coreContext.core
+        val account = chatRoom?.account ?: core.defaultAccount
+        val reason = when {
+            !core.isNetworkReachable || account?.state != RegistrationState.Ok ->
+                R.string.conversation_group_creation_failed_offline
+            failure == CreationFailure.NO_ANSWER -> R.string.conversation_group_creation_failed_no_answer
+            failure == CreationFailure.LOCAL -> R.string.conversation_group_creation_failed_local
+            else -> R.string.conversation_group_creation_failed_refused
+        }
+        Log.e("$TAG Group creation failed ($failure, account state [${account?.state}]), telling the user")
+        val message = AppUtils.getString(reason) + "\n\n" +
+            AppUtils.getString(R.string.conversation_group_creation_failed_kept)
+        groupCreationFailedEvent.postValue(Event(message))
+    }
+
+    /**
+     * A group the server never created must not stay behind: one still waiting when the app gave up kept its
+     * INVITE open, so the server could still create it after the user was told it failed. The SDK deletes a
+     * refused room by itself only on a 403. Done a moment later, outside the SDK's own state change handling: a
+     * room still waiting is left (its INVITE is cancelled), then deleted.
+     */
+    @WorkerThread
+    private fun removeFailedChatRoom(chatRoom: ChatRoom) {
+        coreContext.postOnCoreThreadDelayed({ core ->
+            val state = chatRoom.state
+            if (state == ChatRoom.State.Deleted || state == ChatRoom.State.Terminated ||
+                state == ChatRoom.State.TerminationPending
+            ) {
+                Log.i("$TAG Failed conversation [${chatRoom.subjectUtf8}] is already being removed (state [$state])")
+                return@postOnCoreThreadDelayed
+            }
+            Log.i("$TAG Deleting failed conversation [${chatRoom.subjectUtf8}] (state [$state])")
+            core.deleteChatRoom(chatRoom)
+        }, FAILED_ROOM_DELETE_DELAY_MS)
     }
 
     init {
@@ -172,6 +225,10 @@ class StartConversationViewModel
                         )
                         operationInProgress.postValue(false)
                         chatRoomCreatedEvent.postValue(Event(LinphoneUtils.getConversationId(chatRoom)))
+                    } else if (ChatRoomCreationGuard.isFailed(chatRoom.state)) {
+                        // Failed before anything was sent (no INVITE could be made): no state change will follow
+                        Log.e("$TAG Conversation [$groupChatRoomSubject] failed at once (state [${chatRoom.state}])")
+                        failCreation(chatRoom, CreationFailure.LOCAL)
                     } else {
                         Log.i(
                             "$TAG Conversation [$groupChatRoomSubject] isn't in Created state yet, wait for it"
@@ -186,8 +243,7 @@ class StartConversationViewModel
                 }
             } else {
                 Log.e("$TAG Failed to create group conversation [$groupChatRoomSubject]!")
-                operationInProgress.postValue(false)
-                showRedToast(R.string.conversation_failed_to_create_toast, R.drawable.warning_circle)
+                failCreation(null, CreationFailure.LOCAL)
             }
         }
     }

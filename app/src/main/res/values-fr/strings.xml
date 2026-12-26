@@ -544,6 +544,12 @@
     <string name="conversation_failed_to_play_voice_recording_message">Impossible de lire le message vocal !</string>
     <string name="conversation_message_deleted_toast">Message supprimé</string>
     <string name="conversation_failed_to_create_toast">Échec de création de la conversation !</string>
+    <string name="conversation_group_creation_failed_title">Groupe non créé</string>
+    <string name="conversation_group_creation_failed_refused">Le serveur de groupes a refusé ce groupe.</string>
+    <string name="conversation_group_creation_failed_no_answer">Le serveur de groupes n\'a pas répondu.</string>
+    <string name="conversation_group_creation_failed_offline">Vous n\'êtes pas connecté pour le moment, le groupe n\'a pas pu être créé.</string>
+    <string name="conversation_group_creation_failed_local">L\'application n\'a pas pu préparer ce groupe.</string>
+    <string name="conversation_group_creation_failed_kept">Le nom du groupe et les participants sont conservés : appuyez à nouveau sur le bouton pour réessayer.</string>
     <string name="conversation_invalid_participant_due_to_security_mode_toast">Pour des raisons de sécurité, la création d\'une conversation avec un participant d\'un domaine tiers est désactivé.</string>
     <string name="conversation_media_not_found_toast">Média selectionné introuvable !</string>
     <string name="conversation_subject_changed_toast">Nom de conversation modifié</string>

@@ -424,6 +424,12 @@
     <string name="conversation_failed_to_play_voice_recording_message">Sprachaufnahme kann nicht abgespielt werden!</string>
     <string name="conversation_message_deleted_toast">Nachricht wurde gelöscht</string>
     <string name="conversation_failed_to_create_toast">Konversation konnte nicht erstellt werden!</string>
+    <string name="conversation_group_creation_failed_title">Gruppe nicht erstellt</string>
+    <string name="conversation_group_creation_failed_refused">Der Gruppenserver hat diese Gruppe abgelehnt.</string>
+    <string name="conversation_group_creation_failed_no_answer">Der Gruppenserver hat nicht geantwortet.</string>
+    <string name="conversation_group_creation_failed_offline">Sie sind gerade nicht verbunden, daher konnte die Gruppe nicht erstellt werden.</string>
+    <string name="conversation_group_creation_failed_local">Die App konnte diese Gruppe nicht einrichten.</string>
+    <string name="conversation_group_creation_failed_kept">Gruppenname und Teilnehmer bleiben erhalten: Tippen Sie erneut auf die Schaltfläche, um es noch einmal zu versuchen.</string>
     <string name="conversation_invalid_participant_due_to_security_mode_toast">Aufgrund von Sicherheitsbeschränkungen kann keine Konversation mit einem Teilnehmer erstellt werden, der sich nicht in derselben Domäne befindet!</string>
     <string name="conversation_media_not_found_toast">Ausgewähltes Medium wurde nicht gefunden</string>
     <string name="conversation_subject_changed_toast">Chat-Betreff hat sich geändert</string>

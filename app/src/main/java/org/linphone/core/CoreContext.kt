@@ -972,6 +972,9 @@ class CoreContext
         }.onFailure {
             Log.e("$TAG ConversationAliasMerger failed (rolled back cleanly): $it")
         }
+        // The directory list is checked off the core thread once the Core is On and synced only when it changed
+        // (ContactsManager.syncDirectoryIfChanged): the SDK's own download at start parses every vCard each time
+        core.config.setBool("misc", "fetch_contacts_vcard_list_at_startup", false)
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
         core.start()
         networkMonitor?.start()

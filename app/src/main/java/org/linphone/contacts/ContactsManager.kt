@@ -50,6 +50,7 @@ import org.linphone.core.Factory
 import org.linphone.core.Friend
 import org.linphone.core.FriendList
 import org.linphone.core.FriendListListenerStub
+import org.linphone.core.GlobalState
 import org.linphone.core.MagicSearch
 import org.linphone.core.MagicSearchListenerStub
 import org.linphone.core.SecurityLevel
@@ -80,7 +81,14 @@ class ContactsManager
         private const val DELAY_BEFORE_RELOADING_CONTACTS_AFTER_PRESENCE_RECEIVED = 1000L // 1 second
         private const val DELAY_BEFORE_RELOADING_CONTACTS_AFTER_MAGIC_SEARCH_RESULT = 1000L // 1 second
         private const val FRIEND_LIST_TEMPORARY_STORED_REMOTE_DIRECTORY = "TempRemoteDirectoryContacts"
+
+        // [app] key: hash of the directory list the SDK last imported (see DirectoryChangeCheck)
+        private const val DIRECTORY_HASH_KEY = "directory_list_hash"
     }
+
+    // core thread only: a newer check makes an older one's answer stale
+    private var directoryCheckGeneration = 0
+    private var directoryPendingHash: Pair<String, String>? = null
 
     private var nativeContactsLoaded = false
 
@@ -270,6 +278,12 @@ class ContactsManager
             when (status) {
                 FriendList.SyncStatus.Successful -> {
                     if (friendList.type == FriendList.Type.VCard4) {
+                        directoryPendingHash?.let { (uri, hash) ->
+                            if (friendList.uri == uri) {
+                                coreContext.core.config.setString("app", DIRECTORY_HASH_KEY, hash)
+                                directoryPendingHash = null
+                            }
+                        }
                         enableDirectoryPresenceSubscriptions(friendList)
                         refreshPbxStatus()
                     }
@@ -730,6 +744,45 @@ class ContactsManager
                 list.synchronizeFriendsFromServer()
             }
         }
+
+        syncDirectoryIfChanged(core)
+    }
+
+    // The SDK no longer downloads the directory on every start (CoreContext sets
+    // misc/fetch_contacts_vcard_list_at_startup=0): parsing and storing 1,000 vCards held the core thread for
+    // seconds. The list is fetched here off the core thread and the SDK syncs it only when it changed, when it is
+    // empty, or when the check cannot tell (any answer but 200 or 204), as it did before.
+    @WorkerThread
+    private fun syncDirectoryIfChanged(core: Core) {
+        val uri = core.config.getString("misc", "contacts-vcard-list", null)
+        if (uri.isNullOrEmpty()) return
+        val list = core.friendsLists.firstOrNull { it.type == FriendList.Type.VCard4 && it.uri == uri } ?: return
+        val storedHash = core.config.getString("app", DIRECTORY_HASH_KEY, "").orEmpty()
+        val isEmpty = list.friends.isEmpty()
+        val from = core.defaultAccount?.params?.identityAddress?.asStringUriOnly()
+        val userAgent = core.userAgent
+        val generation = ++directoryCheckGeneration
+        Thread({
+            val outcome = DirectoryChangeCheck.fetch(uri, from, userAgent)
+            coreContext.postOnCoreThread { c ->
+                if (generation != directoryCheckGeneration || c.globalState != GlobalState.On) return@postOnCoreThread
+                if (!c.friendsLists.contains(list)) return@postOnCoreThread
+                val unchanged = when (outcome) {
+                    is DirectoryChangeCheck.Outcome.Fetched -> !isEmpty && outcome.hash == storedHash
+                    DirectoryChangeCheck.Outcome.NoContent -> !isEmpty
+                    DirectoryChangeCheck.Outcome.Failed -> false
+                }
+                if (unchanged) {
+                    Log.i("$TAG Directory [${withoutQuery(uri)}] unchanged, keeping the stored list")
+                    enableDirectoryPresenceSubscriptions(list)
+                    refreshPbxStatus()
+                } else {
+                    Log.i("$TAG Directory [${withoutQuery(uri)}] changed or not checked, synchronizing it")
+                    directoryPendingHash = (outcome as? DirectoryChangeCheck.Outcome.Fetched)?.let { Pair(uri, it.hash) }
+                    list.synchronizeFriendsFromServer()
+                }
+            }
+        }, "Directory check").start()
     }
 
     // Directory presence (BLF) only runs while the app is in the foreground: the PBX sends a NOTIFY to every

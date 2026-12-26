@@ -51,7 +51,6 @@ import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.linphone.LinphoneApplication.Companion.coreContext
-import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.R
 import org.linphone.compatibility.Api28Compatibility
 import org.linphone.compatibility.Compatibility
@@ -112,9 +111,8 @@ class CallActivity : GenericActivity() {
         }
     }
 
-    override fun getTheme(): Resources.Theme {
-        val mainColor = corePreferences.themeMainColor
-        val theme = super.getTheme()
+    override fun applyMainColor(theme: Resources.Theme, mainColor: String) {
+        super.applyMainColor(theme, mainColor)
         when (mainColor) {
             "terracotta" -> theme.applyStyle(R.style.Theme_LinphoneInCallTerracotta, true)
             "lavender" -> theme.applyStyle(R.style.Theme_LinphoneInCallLavender, true)
@@ -127,7 +125,6 @@ class CallActivity : GenericActivity() {
             "mineral_blue" -> theme.applyStyle(R.style.Theme_LinphoneInCallMineralBlue, true)
             else -> theme.applyStyle(R.style.Theme_LinphoneInCall, true)
         }
-        return theme
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

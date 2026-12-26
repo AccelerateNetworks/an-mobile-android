@@ -70,6 +70,12 @@ open class GenericActivity : AppCompatActivity() {
         val theme = super.theme
         if (theme === themedWith) return theme
         mainColor = corePreferences.themeMainColor
+        applyMainColor(theme, mainColor)
+        themedWith = theme
+        return theme
+    }
+
+    protected open fun applyMainColor(theme: Resources.Theme, mainColor: String) {
         when (mainColor) {
             "terracotta" -> theme.applyStyle(R.style.Theme_LinphoneTerracotta, true)
             "lavender" -> theme.applyStyle(R.style.Theme_LinphoneLavender, true)
@@ -82,8 +88,6 @@ open class GenericActivity : AppCompatActivity() {
             "mineral_blue" -> theme.applyStyle(R.style.Theme_LinphoneMineralBlue, true)
             else -> theme.applyStyle(R.style.Theme_Linphone, true)
         }
-        themedWith = theme
-        return theme
     }
 
     @SuppressLint("SourceLockedOrientationActivity")

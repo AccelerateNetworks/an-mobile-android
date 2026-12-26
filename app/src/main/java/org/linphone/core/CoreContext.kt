@@ -38,6 +38,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.AnyThread
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
@@ -68,6 +69,8 @@ class CoreContext
     constructor(val context: Context) : HandlerThread("Core Thread") {
     companion object {
         private const val TAG = "[Core Context]"
+
+        private const val PROVISIONING_UNREGISTER_WAIT_MS = 5000L
     }
 
     lateinit var core: Core
@@ -297,6 +300,7 @@ class CoreContext
             }
 
             if (state == GlobalState.On) {
+                registerAgainAfterProvisioning(core)
                 // Wait for GlobalState.ON as some settings modification won't be saved
                 // in RC file if Core isn't ON
                 onCoreStarted()
@@ -1332,10 +1336,73 @@ class CoreContext
             return false
         }
 
+        // Accounts allowed to use push are not unregistered when the Core stops (that would drop their push
+        // binding), so a payload for another identity left the old one bound on the server, which then forked
+        // calls and texts to a device that no longer has it for days. Unregister them first; the ones the
+        // payload keeps register again once the Core is back on.
+        val registered = core.accountList.filter {
+            it.params.isRegisterEnabled && it.state == RegistrationState.Ok
+        }
+        if (registered.isEmpty()) {
+            restartCoreForProvisioning()
+            return true
+        }
+        corePreferences.provisioningUnregistered = registered.mapNotNull {
+            it.params.identityAddress?.asStringUriOnly()
+        }.joinToString("\n")
+        core.config.sync()
+        for (account in registered) {
+            Log.i("$TAG Unregistering [${account.params.identityAddress?.asStringUriOnly()}] before remote provisioning")
+            val params = account.params.clone()
+            params.isRegisterEnabled = false
+            account.params = params
+        }
+        waitForUnregisterThenRestart(registered, SystemClock.elapsedRealtime() + PROVISIONING_UNREGISTER_WAIT_MS)
+        return true
+    }
+
+    @WorkerThread
+    private fun waitForUnregisterThenRestart(accounts: List<Account>, deadline: Long) {
+        val pending = accounts.filter {
+            it.state == RegistrationState.Ok || it.state == RegistrationState.Progress ||
+                it.state == RegistrationState.Refreshing
+        }
+        if (pending.isNotEmpty() && SystemClock.elapsedRealtime() < deadline) {
+            postOnCoreThreadDelayed({ waitForUnregisterThenRestart(accounts, deadline) }, 100)
+            return
+        }
+        if (pending.isNotEmpty()) {
+            Log.w("$TAG [${pending.size}] account(s) still not unregistered, restarting the Core anyway")
+        } else {
+            Log.i("$TAG Accounts unregistered, restarting the Core")
+        }
+        restartCoreForProvisioning()
+    }
+
+    @WorkerThread
+    private fun restartCoreForProvisioning() {
         Log.i("$TAG Restarting Core to fetch remote provisioning")
         core.stop()
         core.start()
-        return true
+    }
+
+    /** After a provisioning restart: accounts unregistered for it that the payload kept register again. */
+    @WorkerThread
+    private fun registerAgainAfterProvisioning(core: Core) {
+        val identities = corePreferences.provisioningUnregistered
+        if (identities.isEmpty()) return
+        val wanted = identities.split("\n").toSet()
+        corePreferences.provisioningUnregistered = ""
+        for (account in core.accountList) {
+            val identity = account.params.identityAddress?.asStringUriOnly() ?: continue
+            if (identity in wanted && !account.params.isRegisterEnabled) {
+                Log.i("$TAG [$identity] is still there after remote provisioning, registering it again")
+                val params = account.params.clone()
+                params.isRegisterEnabled = true
+                account.params = params
+            }
+        }
+        core.config.sync()
     }
 
     @WorkerThread

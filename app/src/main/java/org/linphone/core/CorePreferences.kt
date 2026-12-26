@@ -85,6 +85,14 @@ class CorePreferences
             config.setString("app", "provisioning_rollback_uri", value)
         }
 
+    // Identities unregistered before a remote provisioning restart, to register again if still there afterwards
+    @get:AnyThread @set:WorkerThread
+    var provisioningUnregistered: String
+        get() = config.getString("app", "provisioning_unregistered", "").orEmpty()
+        set(value) {
+            config.setString("app", "provisioning_unregistered", value)
+        }
+
     @get:AnyThread @set:WorkerThread
     var linphoneConfigurationVersion: Int
         get() = config.getInt("app", "config_version", 52005)

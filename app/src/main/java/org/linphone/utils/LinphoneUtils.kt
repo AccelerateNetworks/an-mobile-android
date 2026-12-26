@@ -830,8 +830,8 @@ class LinphoneUtils {
         }
 
         /**
-         * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]): left out of the lists, deleted again on
-         * the next start and, if the SDK still keeps it, removed from the database before the one after.
+         * Puts [chatRoom] in the abandoned list (see [AbandonedChatRooms]): left out of the lists, deleted again when
+         * its account registers and, if the SDK still keeps it, removed from the database at the next start.
          */
         @WorkerThread
         fun addAbandonedChatRoom(chatRoom: ChatRoom): Boolean {

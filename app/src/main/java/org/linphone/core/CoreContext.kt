@@ -72,6 +72,10 @@ class CoreContext
         private const val TAG = "[Core Context]"
 
         private const val PROVISIONING_UNREGISTER_WAIT_MS = 5000L
+
+        // Leaves of an abandoned conversation tried per run of the app, each time its account registers (a server
+        // that refuses the leave doesn't get one at every reconnection)
+        private const val MAX_LEAVE_ATTEMPTS = 3
     }
 
     lateinit var core: Core
@@ -225,6 +229,7 @@ class CoreContext
     // registration bookkeeping for the presence refresh after a lost connection (core thread only)
     private val lastRegistrationStates = HashMap<String, RegistrationState?>()
     private val hadRegistration = HashSet<String>()
+    private val leaveAttempts = HashMap<String, Int>()
 
     private val coreListener = object : CoreListenerStub() {
         @WorkerThread
@@ -682,6 +687,11 @@ class CoreContext
                 }
                 hadRegistration.add(key)
                 historySync.autoSync(core)
+                if (previous != RegistrationState.Ok && previous != RegistrationState.Refreshing) {
+                    // Registered (first time in this run, or again after the connection was lost): leave the
+                    // conversations the app gave up on, also the ones whose leave couldn't go out before
+                    deleteAbandonedChatRooms(account)
+                }
             }
         }
 
@@ -999,7 +1009,7 @@ class CoreContext
     /**
      * Before the Core starts: removes the conversations the app gave up on that the SDK kept, and moves the texts
      * of old 1-1 conversations on the group chat server to their number's basic conversation (LegacyRoomCleanup).
-     * The emptied ones go in the abandoned list, deleted once the Core is started (deleteAbandonedChatRooms).
+     * The emptied ones go in the abandoned list, deleted once their account registers (deleteAbandonedChatRooms).
      */
     @WorkerThread
     private fun cleanUpLegacyChatRooms() {
@@ -1041,29 +1051,49 @@ class CoreContext
         }
     }
 
-    /** Deletes the conversations in the abandoned list, which makes the app leave them on the group chat server. */
+    /**
+     * Deletes [account]'s conversations in the abandoned list, which makes the app leave them on the group chat
+     * server. Called when the account registers, so in each run once it can reach the server and again after a lost
+     * connection: a leave that couldn't go out is tried again (a conversation the server still has keeps getting
+     * texts held for it). One conversation per core thread task, so the screens being built aren't held up.
+     */
     @WorkerThread
-    private fun deleteAbandonedChatRooms() {
+    private fun deleteAbandonedChatRooms(account: Account) {
         val entries = AbandonedChatRooms.parse(
             core.config.getString(AbandonedChatRooms.CONFIG_SECTION, AbandonedChatRooms.CONFIG_KEY, null)
         )
+        if (entries.isEmpty()) return
+        val accountLocal = AbandonedChatRooms.normalize(account.params.identityAddress?.asStringUriOnly() ?: return)
         for (entry in entries) {
-            val room = LinphoneUtils.findChatRoomByAddresses(core, entry.local, entry.peer) ?: continue
-            val state = room.state
-            if (state == ChatRoom.State.Deleted || state == ChatRoom.State.Terminated ||
-                state == ChatRoom.State.TerminationPending
-            ) {
-                continue
-            }
-            Log.i("$TAG Deleting abandoned conversation [${LinphoneUtils.getConversationId(room)}] (state [$state])")
-            core.deleteChatRoom(room)
+            if (AbandonedChatRooms.normalize(entry.local) != accountLocal) continue
+            coreThread.post { deleteAbandonedChatRoom(entry) }
         }
+    }
+
+    @WorkerThread
+    private fun deleteAbandonedChatRoom(entry: AbandonedChatRooms.Entry) {
+        val room = LinphoneUtils.findChatRoomByAddresses(core, entry.local, entry.peer) ?: return
+        val state = room.state
+        if (state == ChatRoom.State.Deleted || state == ChatRoom.State.Terminated ||
+            state == ChatRoom.State.TerminationPending
+        ) {
+            return
+        }
+        val attempts = leaveAttempts[entry.key] ?: 0
+        if (attempts >= MAX_LEAVE_ATTEMPTS) {
+            Log.w("$TAG Abandoned conversation [${LinphoneUtils.getConversationId(room)}] not deleted again, tried [$attempts] times")
+            return
+        }
+        leaveAttempts[entry.key] = attempts + 1
+        Log.i(
+            "$TAG Deleting abandoned conversation [${LinphoneUtils.getConversationId(room)}] (state [$state], attempt [${attempts + 1}])"
+        )
+        core.deleteChatRoom(room)
     }
 
     @WorkerThread
     fun onCoreStarted() {
         Log.i("$TAG Core started, updating configuration if required")
-        deleteAbandonedChatRooms()
         runCatching {
             val dbPath = core.config.getString(
                 "storage",

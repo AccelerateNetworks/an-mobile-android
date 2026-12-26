@@ -30,7 +30,7 @@ import org.linphone.utils.AbandonedChatRooms
  *    Basic) into the basic conversation of its number, which is made if missing. The group chat server
  *    never delivered them, so texts sent are marked not delivered (the user can resend them to the PBX);
  *    texts received keep their state, unread ones stay unread. Times are kept. The emptied conversation
- *    is returned so the app deletes it once started, which makes it leave it on the server.
+ *    is returned so the app deletes it once registered, which makes it leave it on the server.
  *
  * Gated on the same schema version as the merger. What to do is read first; only when there is something
  * to remove or move does it run, in one transaction, rolled back if the message count changes or, when
@@ -49,7 +49,7 @@ object LegacyRoomCleanup {
         val deletedRooms: Int = 0,
         val movedRooms: Int = 0,
         val movedTexts: Int = 0,
-        /** Old 1-1 conversations now without texts: the app deletes them once the Core is started. */
+        /** Old 1-1 conversations now without texts: the app deletes them once registered. */
         val emptied: List<AbandonedChatRooms.Entry> = emptyList()
     )
 

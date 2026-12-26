@@ -656,6 +656,13 @@ class MainActivity : GenericActivity() {
         )
 
         val action = intent.action ?: return
+        // Reopened from Recents after the app was killed, Android hands back the intent that started the task. It
+        // was handled when it came: acting on it again would place the call again, share the files again, apply
+        // the configuration link again (Core restart) or reopen the notification's conversation. Only the app opens.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            Log.w("$TAG Intent action [$action] with data [${intent.data}] reopened from Recents, already handled, ignoring it")
+            return
+        }
         when (action) {
             Intent.ACTION_SEND -> {
                 handleSendIntent(intent, false)
@@ -667,12 +674,6 @@ class MainActivity : GenericActivity() {
                 val uri = intent.data?.toString() ?: ""
                 // Matched on the prefix alone so rejected config links still reach handleConfigIntent and get reported
                 if (uri.trim().startsWith(ProvisioningUrl.CONFIG_SCHEME_PREFIX, ignoreCase = true)) {
-                    // Reopened from Recents after the app was killed, Android hands back the intent that started
-                    // the task: the link was applied when it was opened, applying it again restarts the Core
-                    if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
-                        Log.w("$TAG Configuration link [$uri] reopened from Recents, already handled, ignoring it")
-                        return
-                    }
                     handleConfigIntent(uri)
                 } else {
                     handleCallIntent(intent)

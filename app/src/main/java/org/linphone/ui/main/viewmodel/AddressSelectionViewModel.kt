@@ -83,6 +83,9 @@ abstract class AddressSelectionViewModel
     protected var skipConversation: Boolean = true
 
     private var currentFilter = ""
+
+    // core thread only: suggestion avatars by SIP URI, see getContactAvatarModelForAddress
+    private val suggestionAvatars = HashMap<String, ContactAvatarModel>()
     private var previousFilter = "NotSet"
 
     private lateinit var magicSearch: MagicSearch
@@ -169,6 +172,8 @@ abstract class AddressSelectionViewModel
         coreContext.postOnCoreThread {
             magicSearch.removeListener(magicSearchListener)
             coreContext.contactsManager.removeListener(contactsListener)
+            suggestionAvatars.values.forEach(ContactAvatarModel::destroy)
+            suggestionAvatars.clear()
         }
         super.onCleared()
     }
@@ -598,9 +603,13 @@ abstract class AddressSelectionViewModel
 
     @WorkerThread
     private fun getContactAvatarModelForAddress(address: Address): ContactAvatarModel {
+        // Every key typed searches again and mostly finds the same addresses: building a model costs ~5 ms on a slow
+        // phone (a dozen SDK calls), up to 300 of them per search, so they are kept for this screen
+        val key = address.asStringUriOnly()
+        suggestionAvatars[key]?.let { return it }
         val fakeFriend = coreContext.core.createFriend()
         fakeFriend.name = LinphoneUtils.getDisplayName(address)
         fakeFriend.address = address
-        return ContactAvatarModel(fakeFriend)
+        return ContactAvatarModel(fakeFriend).also { suggestionAvatars[key] = it }
     }
 }

@@ -1079,6 +1079,12 @@ class CoreContext
         ) {
             return
         }
+        if (room.historySize > 0) {
+            // A text came in since it was emptied (the server delivered one it held): deleting the conversation
+            // would lose it, the next start moves it to the number's basic conversation first
+            Log.w("$TAG Abandoned conversation [${LinphoneUtils.getConversationId(room)}] holds [${room.historySize}] text(s), left for the next start")
+            return
+        }
         val attempts = leaveAttempts[entry.key] ?: 0
         if (attempts >= MAX_LEAVE_ATTEMPTS) {
             Log.w("$TAG Abandoned conversation [${LinphoneUtils.getConversationId(room)}] not deleted again, tried [$attempts] times")

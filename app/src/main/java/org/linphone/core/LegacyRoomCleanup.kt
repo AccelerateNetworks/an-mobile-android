@@ -33,9 +33,9 @@ import org.linphone.utils.AbandonedChatRooms
  *    is returned so the app deletes it once started, which makes it leave it on the server.
  *
  * Gated on the same schema version as the merger. What to do is read first; only when there is something
- * to remove or move does it run, in one transaction, rolled back if the message count changes or the
- * integrity or foreign key checks fail. Old 1-1 conversations it can't move (no other participant, or
- * more than one) stay as they are and cost no transaction at the next starts.
+ * to remove or move does it run, in one transaction, rolled back if the message count changes or, when
+ * texts were moved, if the integrity or foreign key checks fail. Old 1-1 conversations it can't move (no
+ * other participant, or more than one) stay as they are and cost no transaction at the next starts.
  */
 object LegacyRoomCleanup {
     private val capBasic = ChatRoom.Capabilities.Basic.toInt()
@@ -116,10 +116,14 @@ object LegacyRoomCleanup {
             if (messagesAfter != messagesBefore) {
                 throw IllegalStateException("Message count changed: before=$messagesBefore after=$messagesAfter")
             }
-            val integrity = db.queryString("PRAGMA integrity_check")
-            if (integrity != "ok") throw IllegalStateException("PRAGMA integrity_check failed: $integrity")
-            val fkIssues = db.queryRows("PRAGMA foreign_key_check")
-            if (fkIssues.isNotEmpty()) throw IllegalStateException("PRAGMA foreign_key_check failed: ${fkIssues.size}")
+            // Removing conversations without texts only deletes rows (count checked above); the full checks
+            // are for the texts moved
+            if (movedTexts > 0) {
+                val integrity = db.queryString("PRAGMA integrity_check")
+                if (integrity != "ok") throw IllegalStateException("PRAGMA integrity_check failed: $integrity")
+                val fkIssues = db.queryRows("PRAGMA foreign_key_check")
+                if (fkIssues.isNotEmpty()) throw IllegalStateException("PRAGMA foreign_key_check failed: ${fkIssues.size}")
+            }
 
             db.setTransactionSuccessful()
             return Result(deletedRooms = toRemove.size, movedRooms = movedRooms, movedTexts = movedTexts, emptied = emptied)

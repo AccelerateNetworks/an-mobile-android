@@ -78,6 +78,9 @@ class CoreContext
         // that refuses the leave doesn't get one at every reconnection)
         private const val MAX_LEAVE_ATTEMPTS = 3
 
+        // One leave every 550 ms per account at most (2 a second with room for the send jitter), not a burst
+        private const val LEAVE_INTERVAL_MS = 550L
+
         // Written by the SDK itself while it starts, whatever the provisioning fetch brought
         private val CONFIG_KEYS_WRITTEN_AT_START = setOf("sip/linphone_specs")
     }
@@ -234,6 +237,8 @@ class CoreContext
     private val lastRegistrationStates = HashMap<String, RegistrationState?>()
     private val hadRegistration = HashSet<String>()
     private val leaveAttempts = HashMap<String, Int>()
+    private val nextLeaveAt = HashMap<String, Long>()
+    private val lastLeaveAt = HashMap<String, Long>()
     private var configBeforeProvisioning: String? = null
 
     private val coreListener = object : CoreListenerStub() {
@@ -1103,7 +1108,8 @@ class CoreContext
      * Deletes [account]'s conversations in the abandoned list, which makes the app leave them on the group chat
      * server. Called when the account registers, so in each run once it can reach the server and again after a lost
      * connection: a leave that couldn't go out is tried again (a conversation the server still has keeps getting
-     * texts held for it). One conversation per core thread task, so the screens being built aren't held up.
+     * texts held for it). One conversation per core thread task, so the screens being built aren't held up, and
+     * at most 2 a second per account.
      */
     @WorkerThread
     private fun deleteAbandonedChatRooms(account: Account) {
@@ -1116,10 +1122,21 @@ class CoreContext
             core.config.sync()
         }
         val accountLocal = AbandonedChatRooms.normalize(account.params.identityAddress?.asStringUriOnly() ?: return)
+        // At most 2 leaves a second per account, also when it registers again while some are still waiting
+        val now = SystemClock.uptimeMillis()
+        var at = maxOf(now, nextLeaveAt[accountLocal] ?: 0L)
+        var capped = 0
         for (entry in entries) {
             if (AbandonedChatRooms.normalize(entry.local) != accountLocal) continue
-            coreThread.post { deleteAbandonedChatRoom(entry) }
+            if ((leaveAttempts[entry.key] ?: 0) >= MAX_LEAVE_ATTEMPTS) {
+                capped++
+                continue
+            }
+            coreThread.postDelayed({ deleteAbandonedChatRoom(entry) }, at - now)
+            at += LEAVE_INTERVAL_MS
         }
+        nextLeaveAt[accountLocal] = at
+        if (capped > 0) Log.w("$TAG [$capped] abandoned conversation(s) not deleted again, tried [$MAX_LEAVE_ATTEMPTS] times")
     }
 
     @WorkerThread
@@ -1142,6 +1159,23 @@ class CoreContext
             Log.w("$TAG Abandoned conversation [${LinphoneUtils.getConversationId(room)}] not deleted again, tried [$attempts] times")
             return
         }
+        // Only while the account is registered: a leave asked with the connection down is queued by the SDK and
+        // goes out with the others when it comes back. The next registration asks for it again.
+        val accountLocal = AbandonedChatRooms.normalize(entry.local)
+        val accountState = core.accountList.firstOrNull {
+            AbandonedChatRooms.normalize(it.params.identityAddress?.asStringUriOnly().orEmpty()) == accountLocal
+        }?.state
+        if (!core.isNetworkReachable || (accountState != RegistrationState.Ok && accountState != RegistrationState.Refreshing)) {
+            Log.i("$TAG Abandoned conversation [${LinphoneUtils.getConversationId(room)}] not left now, account [$accountState]")
+            return
+        }
+        // A task that ran late must not end up closer than LEAVE_INTERVAL_MS to the previous leave
+        val sinceLast = SystemClock.uptimeMillis() - (lastLeaveAt[accountLocal] ?: 0L)
+        if (sinceLast < LEAVE_INTERVAL_MS) {
+            coreThread.postDelayed({ deleteAbandonedChatRoom(entry) }, LEAVE_INTERVAL_MS - sinceLast)
+            return
+        }
+        lastLeaveAt[accountLocal] = SystemClock.uptimeMillis()
         leaveAttempts[entry.key] = attempts + 1
         Log.i(
             "$TAG Deleting abandoned conversation [${LinphoneUtils.getConversationId(room)}] (state [$state], attempt [${attempts + 1}])"

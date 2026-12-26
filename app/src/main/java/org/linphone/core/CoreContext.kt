@@ -1335,6 +1335,12 @@ class CoreContext
         if (!setRemoteProvisioningUri(url)) {
             return false
         }
+        if (provisioningRestartPending) {
+            // A QR code read twice, or a link opened while the previous one waits for its accounts to unregister:
+            // the restart already on its way fetches the URI just written
+            Log.i("$TAG A provisioning restart is already pending, it will fetch [$url]")
+            return true
+        }
 
         // Accounts allowed to use push are not unregistered when the Core stops (that would drop their push
         // binding), so a payload for another identity left the old one bound on the server, which then forked
@@ -1357,9 +1363,13 @@ class CoreContext
             params.isRegisterEnabled = false
             account.params = params
         }
+        provisioningRestartPending = true
         waitForUnregisterThenRestart(registered, SystemClock.elapsedRealtime() + PROVISIONING_UNREGISTER_WAIT_MS)
         return true
     }
+
+    // Set while accounts unregister before a provisioning restart (core thread only)
+    private var provisioningRestartPending = false
 
     @WorkerThread
     private fun waitForUnregisterThenRestart(accounts: List<Account>, deadline: Long) {
@@ -1381,6 +1391,7 @@ class CoreContext
 
     @WorkerThread
     private fun restartCoreForProvisioning() {
+        provisioningRestartPending = false
         Log.i("$TAG Restarting Core to fetch remote provisioning")
         core.stop()
         core.start()

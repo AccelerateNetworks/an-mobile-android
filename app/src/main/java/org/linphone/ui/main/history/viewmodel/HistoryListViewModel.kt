@@ -87,6 +87,9 @@ class HistoryListViewModel
 
     private var waitingForMagicSearchResults = false
 
+    @Volatile
+    private var myCallsFilterShown: Boolean? = null
+
     private val magicSearch = coreContext.core.createMagicSearch()
 
     private val magicSearchListener = object : MagicSearchListenerStub() {
@@ -154,9 +157,6 @@ class HistoryListViewModel
         showMyCallsFilter.value = false
 
         coreContext.postOnCoreThread { core ->
-            val syncOn = coreContext.historySync.isConfigured(core)
-            showMyCallsFilter.postValue(syncOn)
-            myCallsFilterSelected.postValue(syncOn && myCallsOnly && !missedCallsOnly)
             coreContext.contactsManager.addListener(contactsListener)
             core.addListener(coreListener)
             coreContext.historySync.addListener(historyImportListener)
@@ -243,6 +243,7 @@ class HistoryListViewModel
         if (callLogs.value.orEmpty().isEmpty()) {
             fetchInProgress.postValue(true)
         }
+        updateMyCallsFilterVisibility()
 
         val missedOnly = missedCallsOnly
         val mineOnly = myCallsOnly
@@ -288,6 +289,18 @@ class HistoryListViewModel
             tempCallLogsList.clear()
             tempCallLogsList.addAll(list)
         }
+    }
+
+    // The PBX history settings can arrive after this screen was created (provisioning, first sign-in): every
+    // list update checks them again, so the "My calls" filter shows up without recreating the screen.
+    @WorkerThread
+    private fun updateMyCallsFilterVisibility() {
+        val syncOn = coreContext.historySync.isConfigured(coreContext.core)
+        if (syncOn == myCallsFilterShown) return
+        myCallsFilterShown = syncOn
+        Log.i("$TAG PBX history sync is now [${if (syncOn) "on" else "off"}], updating the calls filters")
+        showMyCallsFilter.postValue(syncOn)
+        myCallsFilterSelected.postValue(syncOn && myCallsOnly && !missedCallsOnly)
     }
 
     @WorkerThread

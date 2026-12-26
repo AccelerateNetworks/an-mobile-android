@@ -98,6 +98,11 @@ class HistoryListViewModel
     @Volatile
     private var myCallsFilterShown: Boolean? = null
 
+    // core thread only: the last complete list posted for the call filters with no search text, kept so that one new
+    // or changed call log is put in place instead of reading and building all of them again (5,000 logs held the core
+    // thread for 120 ms at every call start and end); null while a build runs or a search is shown
+    private var shownList: ArrayList<CallLogModelWrapper>? = null
+
     // Created on the core thread: on the main thread the call waits for whatever the core thread is doing (the
     // whole Core start, ~3 s with a 1,000-entry directory), as the SDK's Java wrapper locks the Core object
     private lateinit var magicSearch: MagicSearch
@@ -127,8 +132,12 @@ class HistoryListViewModel
 
         @WorkerThread
         override fun onCallLogUpdated(core: Core, callLog: CallLog) {
-            Log.i("$TAG A call log was created, updating list")
-            computeCallLogsList(currentFilter)
+            if (updateOneCallLog(core, callLog)) {
+                Log.i("$TAG A call log was created or updated, updated it in the list")
+            } else {
+                Log.i("$TAG A call log was created or updated, updating list")
+                computeCallLogsList(currentFilter)
+            }
             historyInsertedEvent.postValue(Event(true))
         }
     }
@@ -255,6 +264,7 @@ class HistoryListViewModel
         if (callLogs.value.orEmpty().isEmpty()) {
             fetchInProgress.postValue(true)
         }
+        shownList = null
         updateMyCallsFilterVisibility()
 
         val missedOnly = missedCallsOnly
@@ -310,7 +320,38 @@ class HistoryListViewModel
         // also builds the phone number index): built in short core-thread steps after this one, which read the
         // call logs, the first page shown at once when the list is empty.
         val items = logs.toList()
-        coreContext.postOnCoreThread { buildCallLogsList(items, generation, fetchedMs, build) }
+        coreContext.postOnCoreThread { buildCallLogsList(items, generation, fetchedMs, filter, build) }
+    }
+
+    /**
+     * Puts one new or changed call log in the list shown, without reading and building every call log again.
+     * Returns false when that can't be done safely (no complete list yet, a search or several accounts shown, or a
+     * new log that would not go first), and the caller rebuilds the list as before.
+     */
+    @WorkerThread
+    private fun updateOneCallLog(core: Core, callLog: CallLog): Boolean {
+        val list = shownList ?: return false
+        if (currentFilter.isNotEmpty() || core.accountList.size > 1) return false
+        val id = callLog.callId ?: callLog.refKey
+        val index = list.indexOfFirst { it.callLogModel?.id == id }
+        val shown = !(
+            (missedCallsOnly && !LinphoneUtils.isCallLogMissed(callLog)) ||
+                (myCallsOnly && coreContext.historySync.recordings.isNotMine(callLog))
+            )
+        if (index >= 0) {
+            if (shown) {
+                list[index] = CallLogModelWrapper(CallLogModel(callLog))
+            } else {
+                list.removeAt(index)
+            }
+        } else {
+            if (!shown) return true
+            val newest = list.firstOrNull()?.callLogModel?.timestamp
+            if (newest != null && callLog.startDate < newest) return false
+            list.add(0, CallLogModelWrapper(CallLogModel(callLog)))
+        }
+        callLogs.postValue(ArrayList(list))
+        return true
     }
 
     @WorkerThread
@@ -318,6 +359,7 @@ class HistoryListViewModel
         logs: List<CallLog>,
         generation: Int,
         fetchedMs: Long,
+        filterAtBuild: String,
         build: (CallLog) -> CallLogModelWrapper?
     ) {
         CoreThreadBatches.run(
@@ -330,6 +372,7 @@ class HistoryListViewModel
                 Log.i(
                     "$TAG Fetched [${list.size}] call log(s) of [${logs.size}] in [${stats.elapsedMs + fetchedMs}] ms, [${stats.steps}] step(s) ([$fetchedMs] ms reading them)"
                 )
+                shownList = if (filterAtBuild.isEmpty()) ArrayList(list) else null
                 callLogs.postValue(ArrayList(list))
             },
             onCancelled = { }

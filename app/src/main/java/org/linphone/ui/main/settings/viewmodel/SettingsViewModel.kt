@@ -1201,9 +1201,11 @@ class SettingsViewModel
             }
 
             if (url != core.provisioningUri) {
-                // Fetched on next Core start, with the same rollback as an immediate download
-                Log.i("$TAG Updating remote provisioning URI to [$url]")
-                coreContext.setRemoteProvisioningUri(url)
+                // Applied now like Download & apply, a link or a QR code: saved for the next Core start only, the
+                // accounts it replaces were never unregistered (their contact is gone before app code runs again)
+                Log.i("$TAG Remote provisioning URI changed to [$url], applying it now")
+                downloadedRemoteProvisioningInput = input
+                coreContext.applyRemoteProvisioning(url)
             }
         }
     }

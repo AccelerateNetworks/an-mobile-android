@@ -69,8 +69,10 @@ import org.linphone.databinding.ChatConversationFragmentBinding
 import org.linphone.databinding.ChatConversationPopupMenuBinding
 import org.linphone.ui.GenericActivity
 import org.linphone.ui.main.chat.RecyclerViewScrollListener
+import org.linphone.ui.main.chat.ScrollPin
 import org.linphone.ui.main.chat.adapter.ConversationEventAdapter
 import org.linphone.ui.main.chat.adapter.MessageBottomSheetAdapter
+import org.linphone.ui.main.chat.model.EventLogModel
 import org.linphone.ui.main.chat.model.FileModel
 import org.linphone.ui.main.chat.model.MessageDeliveryModel
 import org.linphone.ui.main.chat.model.MessageModel
@@ -220,6 +222,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
             binding.root.setKeyboardInsetListener { keyboardVisible ->
                 sendMessageViewModel.isKeyboardOpen.value = keyboardVisible
                 if (keyboardVisible) {
+                    scrollPin.release("keyboard opened")
                     sendMessageViewModel.isEmojiPickerOpen.value = false
                 }
             }
@@ -262,7 +265,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     scrollToSentMessage = false
                     Log.i("$TAG Message sent by the user added at the end, scrolling to it")
                     viewModel.isUserScrollingUp.value = false
-                    binding.eventsList.scrollToPosition(adapter.itemCount - 1)
+                    scrollPin.pin(adapter.currentList.last(), adapter.itemCount - 1)
                     return
                 }
             }
@@ -281,6 +284,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                 if (unreadCount > 0) {
                     Log.i("$TAG [$unreadCount] unread messages, scrolling to first one")
                     scrollToFirstUnreadMessageOrBottom()
+                } else {
+                    // A picture at the end grows once decoded, which used to leave it below the fold
+                    scrollPin.pin(adapter.currentList.last(), adapter.itemCount - 1)
                 }
             } else {
                 Log.i(
@@ -327,6 +333,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
     }
 
     private lateinit var scrollListener: RecyclerViewScrollListener
+
+    // Keeps the first unread message (or the newest one) in view while pictures are decoded and grow
+    private lateinit var scrollPin: ScrollPin<EventLogModel>
 
     private lateinit var headerItemDecoration: RecyclerViewHeaderDecoration
 
@@ -485,6 +494,11 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         val layoutManager = LinearLayoutManager(requireContext())
         layoutManager.stackFromEnd = true
         binding.eventsList.layoutManager = layoutManager
+        scrollPin = ScrollPin(
+            binding.eventsList,
+            { position -> adapter.currentList.getOrNull(position) },
+            { event -> positionOf(event) }
+        )
 
         binding.sendArea.participants.participantsList.setHasFixedSize(true)
         val participantsLayoutManager = LinearLayoutManager(requireContext())
@@ -702,6 +716,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                 if (originalMessage != null) {
                     val position = adapter.currentList.indexOf(originalMessage)
                     Log.i("$TAG Scrolling to position [$position]")
+                    scrollPin.release("going to the replied message")
                     binding.eventsList.scrollToPosition(position)
                 } else {
                     Log.w(
@@ -775,7 +790,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         }
 
         binding.setScrollToBottomClickListener {
-            scrollToFirstUnreadMessageOrBottom()
+            scrollToFirstUnreadMessageOrBottom(fromButton = true)
         }
 
         binding.setEndToEndEncryptedEventClickListener {
@@ -940,6 +955,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     "$TAG Scrolling to message/event at position [$position], " +
                         "display show events between positions [$firstDisplayedItemPosition] and [$lastDisplayedItemPosition]"
                 )
+                scrollPin.release("going to a message")
                 if (position in 1..<firstDisplayedItemPosition) {
                     recyclerView.scrollToPosition(position - 1)
                 } else if (lastDisplayedItemPosition < position && position < layoutManager.itemCount - 1) {
@@ -1097,6 +1113,12 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                 }
             }
 
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    scrollPin.release("user is scrolling")
+                }
+            }
+
             @UiThread
             override fun onScrolledUp() {
                 viewModel.isUserScrollingUp.value = true
@@ -1152,6 +1174,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
             binding.eventsList.removeOnScrollListener(scrollListener)
         }
         binding.eventsList.viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutObserver)
+        if (::scrollPin.isInitialized) {
+            scrollPin.release("conversation paused")
+        }
 
         coreContext.postOnCoreThread {
             bottomSheetReactionsModel?.destroy()
@@ -1195,17 +1220,26 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun scrollToFirstUnreadMessageOrBottom() {
+    private fun positionOf(event: EventLogModel): Int {
+        val id = (event.model as? MessageModel)?.id
+        return adapter.currentList.indexOfFirst {
+            it === event || (id != null && (it.model as? MessageModel)?.id == id)
+        }
+    }
+
+    // The button goes to the newest message when the first unread one is already fully shown
+    private fun scrollToFirstUnreadMessageOrBottom(fromButton: Boolean = false) {
         if (adapter.itemCount == 0) {
             Log.w("$TAG No item in adapter yet, do not scroll")
             return
         }
 
-        val recyclerView = binding.eventsList
-        // Scroll to first unread message if any, unless we are already on it
+        val layoutManager = binding.eventsList.layoutManager as LinearLayoutManager
+        // Scroll to first unread message if any, unless the button is used while it is already fully shown
         val firstUnreadMessagePosition = adapter.getFirstUnreadMessagePosition()
-        val currentPosition = (recyclerView.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition()
-        val indexToScrollTo = if (firstUnreadMessagePosition != -1 && firstUnreadMessagePosition != currentPosition) {
+        val firstUnreadShown = fromButton && firstUnreadMessagePosition in
+            layoutManager.findFirstCompletelyVisibleItemPosition()..layoutManager.findLastCompletelyVisibleItemPosition()
+        val indexToScrollTo = if (firstUnreadMessagePosition != -1 && !firstUnreadShown) {
             firstUnreadMessagePosition
         } else {
             adapter.itemCount - 1
@@ -1214,7 +1248,8 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         Log.i(
             "$TAG Scrolling to position $indexToScrollTo, first unread message is at $firstUnreadMessagePosition"
         )
-        recyclerView.scrollToPosition(indexToScrollTo)
+        // Puts the first unread message at the top, or the list at its end when everything from it down fits
+        scrollPin.pin(adapter.currentList[indexToScrollTo], indexToScrollTo)
 
         val bottomReached = indexToScrollTo == adapter.itemCount - 1
         viewModel.isUserScrollingUp.value = !bottomReached

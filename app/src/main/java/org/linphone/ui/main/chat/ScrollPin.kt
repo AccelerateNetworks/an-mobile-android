@@ -30,9 +30,10 @@ import org.linphone.core.tools.Log
  * Keeps the item a list was scrolled to in view while rows change height afterwards, for example when a picture
  * above it finishes decoding after a conversation is opened. The item stays at the top of the list, or the list
  * stays at its end when everything from the item down fits on screen. Before each frame is drawn the item's place
- * is checked and the scroll is applied again if it moved. This stops when [release] is called (the user drags the
- * list, opens the keyboard, jumps elsewhere or leaves) or when the item leaves the list. A picture still downloading
- * when the conversation is opened can take a while, so there is no time limit.
+ * is checked and the scroll is applied again if it moved. This stops as soon as the list is scrolled by anything
+ * but a layout (a finger, a mouse wheel, an accessibility action), when [release] is called (the keyboard opens, the
+ * user jumps to a message or leaves) or when the item leaves the list. A picture still downloading when the
+ * conversation is opened can take a while, so there is no time limit.
  */
 class ScrollPin<T>(
     private val recyclerView: RecyclerView,
@@ -50,6 +51,25 @@ class ScrollPin<T>(
     private var corrections = 0
 
     private val preDrawListener = ViewTreeObserver.OnPreDrawListener { keepInPlace() }
+
+    private val scrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                release("user is scrolling")
+            }
+        }
+
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            // A layout, including the ones this class asks for, reports 0; a real scroll moves the list
+            if (dy != 0) {
+                release("list was scrolled")
+            }
+        }
+    }
+
+    init {
+        recyclerView.addOnScrollListener(scrollListener)
+    }
 
     private val layoutManager: LinearLayoutManager
         get() = recyclerView.layoutManager as LinearLayoutManager

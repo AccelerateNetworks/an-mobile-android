@@ -23,8 +23,9 @@ import java.net.URLDecoder
 
 /**
  * Text or a link shared to the app from another app: what goes in the New conversation search, and what goes in the
- * message field once the user has picked the conversation. That is the body of an sms: link that has one, nothing for
- * a bare tel: or sms: link, and the whole shared text otherwise (links included). Nothing is sent.
+ * message field once the user has picked the conversation. When the share is one sms: link, that is its body if it
+ * has one; it is nothing for a bare tel: or sms: link, and the whole shared text otherwise (links included). Nothing
+ * is sent.
  * Pure Kotlin so it can be unit tested.
  */
 object SharedText {
@@ -41,8 +42,10 @@ object SharedText {
 
     fun compose(raw: String): Compose {
         var text = raw.take(MAX_INPUT_LENGTH)
-        // a bare tel: or sms: link only says who to write to; any other text is the message itself
-        val shared = raw.trim().takeIf { it.isNotEmpty() && LINK_ONLY.matchEntire(it) == null }
+        val trimmed = raw.trim()
+        // a share that is one tel: or sms: link gives the message its body, if it has one; any other share, even one
+        // with such a link inside, is the message itself
+        val linkOnly = LINK_ONLY.matchEntire(trimmed) != null
         var body: String? = null
         // sms:+12065551234?body=..., sms:12065551234&body=...: the body is not where numbers are looked for
         for (match in MESSAGE_LINK.findAll(text).toList().asReversed()) {
@@ -56,11 +59,12 @@ object SharedText {
             }
             text = text.replaceRange(match.range, link.substring(0, split))
         }
+        val message = if (linkOnly) body else trimmed.ifEmpty { null }
         // digits in a web link (a page id, a date) are not phone numbers
         val withoutLinks = WEB_LINK.replace(text, " ")
         val parsed = PhoneEntry.parse(withoutLinks)
         if (parsed is PhoneEntry.Result.Numbers) {
-            return Compose(parsed.numbers.map { PhoneEntry.display(it) ?: it }.joinToString(", "), body ?: shared)
+            return Compose(parsed.numbers.map { PhoneEntry.display(it) ?: it }.joinToString(", "), message)
         }
         // one tel: or sms: link to an extension or a short code: the search takes what it is sent to
         val link = LINK_ONLY.matchEntire(text.trim())
@@ -68,10 +72,10 @@ object SharedText {
             val recipients = link.groupValues[2].substringBefore('?').removePrefix("//").split(',')
                 .map { decode(it.substringBefore(';')).trim() }
                 .filter { it.isNotEmpty() }
-            if (recipients.isNotEmpty()) return Compose(recipients.joinToString(", ").take(MAX_SEARCH_LENGTH), body ?: shared)
+            if (recipients.isNotEmpty()) return Compose(recipients.joinToString(", ").take(MAX_SEARCH_LENGTH), message)
         }
         val flat = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
-        return Compose(flat.take(MAX_SEARCH_LENGTH), body ?: shared)
+        return Compose(flat.take(MAX_SEARCH_LENGTH), message)
     }
 
     private fun decode(value: String): String = runCatching {

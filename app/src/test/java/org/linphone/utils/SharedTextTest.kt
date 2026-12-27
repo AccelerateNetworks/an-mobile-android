@@ -49,11 +49,9 @@ class SharedTextTest {
     fun `the body of an sms link is the message`() {
         assertEquals(SharedText.Compose("(206) 555-1234", "Running late"), compose("sms:+12065551234?body=Running%20late"))
         assertEquals(SharedText.Compose("(206) 555-1234", "Hi, there"), compose("sms:12065551234&body=Hi%2C%20there"))
-        // numbers in the body are not recipients
-        assertEquals(
-            SharedText.Compose("(206) 555-1234", "Call 425-555-9876"),
-            compose("Text sms:+12065551234?body=Call%20425-555-9876 please")
-        )
+        // numbers in the body are not recipients; a link inside other text leaves the whole text as the message
+        val text = "Text sms:+12065551234?body=Call%20425-555-9876 please"
+        assertEquals(SharedText.Compose("(206) 555-1234", text), compose(text))
         // a link to an extension: the search takes the extension
         assertEquals(SharedText.Compose("102", "hi"), compose("sms:102?body=hi"))
     }

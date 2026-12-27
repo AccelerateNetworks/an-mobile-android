@@ -84,8 +84,8 @@ class StartConversationFragment : GenericAddressPickerFragment() {
             viewModel.selectRecipientsForGroup(recipients)
         }
 
-        // text shared from another app: its number(s) or the text in the search, its sms: body kept for the
-        // conversation the user picks
+        // text shared from another app: its number(s) or the text in the search, and the message (an sms: body or
+        // the whole text) kept for the conversation the user picks
         sharedViewModel.shareToCompose?.let { compose ->
             sharedViewModel.shareToCompose = null
             viewModel.pendingComposerText = compose.body

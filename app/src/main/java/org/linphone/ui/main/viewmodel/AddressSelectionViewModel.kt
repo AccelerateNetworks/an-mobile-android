@@ -172,8 +172,11 @@ abstract class AddressSelectionViewModel
             magicSearch.resetSearchCache()
             favouritesMagicSearch.resetSearchCache()
 
+            // A filter waiting for the running search is newer than the current one. At a cold start the contacts
+            // finish loading while the first, empty search runs, and searching the current filter again here
+            // replaced a search filled in by a share before it ran, so the list stayed unfiltered.
             applyFilter(
-                currentFilter,
+                queuedSearch?.first ?: currentFilter,
                 magicSearchSourceFlags
             )
         }

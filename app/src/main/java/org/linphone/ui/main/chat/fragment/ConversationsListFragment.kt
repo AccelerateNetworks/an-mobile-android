@@ -292,6 +292,19 @@ class ConversationsListFragment : AbstractMainFragment() {
             }
         }
 
+        sharedViewModel.shareComposeEvent.observe(viewLifecycleOwner) {
+            it.consume { compose ->
+                // text shared from another app: New conversation takes it when it opens
+                sharedViewModel.shareToCompose = compose
+                if (findNavController().currentDestination?.id == R.id.conversationsListFragment) {
+                    Log.i("$TAG Opening New conversation for text shared from another app")
+                    val action =
+                        ConversationsListFragmentDirections.actionConversationsListFragmentToStartConversationFragment()
+                    findNavController().navigate(action)
+                }
+            }
+        }
+
         sharedViewModel.showConversationEvent.observe(viewLifecycleOwner) {
             it.consume { conversationId ->
                 Log.i("$TAG Navigating to conversation fragment with ID [$conversationId]")

@@ -80,6 +80,7 @@ import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
 import org.linphone.utils.ProvisioningUrl
+import org.linphone.utils.SharedText
 import androidx.core.content.edit
 import org.linphone.ui.sso.SingleSignOnActivity
 
@@ -813,8 +814,15 @@ class MainActivity : GenericActivity() {
             if (list.isNotEmpty()) {
                 sharedViewModel.filesToShareFromIntent.postValue(list)
             } else {
-                if (textToShare.isNotEmpty()) {
-                    Log.i("$TAG Found plain text to share")
+                if (textToShare.isNotEmpty() && parseShortcutIfAny(intent) == null) {
+                    // text or a link: New conversation with the number(s) in the search, nothing sent by itself
+                    val compose = SharedText.compose(textToShare)
+                    Log.i(
+                        "$TAG Found plain text to share, opening New conversation with a search of [${compose.search.length}] characters, body: [${compose.body != null}]"
+                    )
+                    sharedViewModel.shareComposeEvent.postValue(Event(compose))
+                } else if (textToShare.isNotEmpty()) {
+                    Log.i("$TAG Found plain text to share in the conversation picked from the share sheet")
                     sharedViewModel.textToShareFromIntent.postValue(textToShare)
                 } else {
                     Log.w("$TAG Failed to find at least one file or text to share!")

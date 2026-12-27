@@ -170,8 +170,15 @@ object PhoneEntry {
         return Candidate(trimmed.filter { it.isDigit() }, trimmed.startsWith("+"))
     }
 
-    /** Runs of digits joined by space . - / ( ), with an optional leading "+" (one space allowed after it). */
-    private fun parseText(text: String): Result {
+    // a web link: the digits in it (a page id, a date) are not phone numbers
+    private val WEB_LINK = Regex("\\b(?:https?|ftp)://\\S+", RegexOption.IGNORE_CASE)
+
+    /**
+     * Runs of digits joined by space . - / ( ), with an optional leading "+" (one space allowed after it). Digits
+     * inside a web link are left out.
+     */
+    private fun parseText(input: String): Result {
+        val text = WEB_LINK.replace(input, " ")
         val candidates = arrayListOf<Candidate>()
         var i = 0
         while (i < text.length) {

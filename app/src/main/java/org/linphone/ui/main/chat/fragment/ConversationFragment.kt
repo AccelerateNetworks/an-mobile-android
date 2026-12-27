@@ -320,7 +320,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                 }
             }
 
-            sendMessageViewModel.notifyComposing(editable.toString().isNotEmpty())
+            if (sendMessageViewModel.sendsTypingFor(editable.toString())) {
+                sendMessageViewModel.notifyComposing(editable.toString().isNotEmpty())
+            }
         }
     }
 
@@ -562,10 +564,20 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                         }
                     }
 
+                    sharedViewModel.composerPrefill?.let { (id, text) ->
+                        sharedViewModel.composerPrefill = null
+                        if (id == viewModel.conversationId && !viewModel.isSendingDisabled()) {
+                            Log.i("$TAG Putting the shared text link's body in the message field")
+                            sendMessageViewModel.prefill(text)
+                        } else {
+                            Log.w("$TAG Shared text link's body was for another conversation, dropping it")
+                        }
+                    }
+
                     sharedViewModel.textToShareFromIntent.observe(viewLifecycleOwner) { text ->
                         if (text.isNotEmpty() && sharedViewModel.displayedChatRoom != null && !viewModel.isSendingDisabled()) {
                             Log.i("$TAG Found text to share from intent")
-                            sendMessageViewModel.textToSend.value = text
+                            sendMessageViewModel.prefill(text)
 
                             sharedViewModel.textToShareFromIntent.value = ""
                         }

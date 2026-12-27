@@ -419,6 +419,25 @@ class SendMessageInConversationViewModel
         }
     }
 
+    // Text the app put in the message field (a shared link's body): no typing notice until the user changes it
+    private var prefilledText: String? = null
+
+    /** Puts text in the message field for the user to send, without a typing notice. */
+    @UiThread
+    fun prefill(text: String) {
+        prefilledText = text
+        textToSend.value = text
+    }
+
+    /** False while the message field holds only what the app put there, which is not typing. */
+    @UiThread
+    fun sendsTypingFor(text: String): Boolean {
+        val prefilled = prefilledText ?: return true
+        if (text == prefilled) return false
+        prefilledText = null
+        return true
+    }
+
     @UiThread
     fun notifyComposing(composing: Boolean) {
         coreContext.postOnCoreThread {

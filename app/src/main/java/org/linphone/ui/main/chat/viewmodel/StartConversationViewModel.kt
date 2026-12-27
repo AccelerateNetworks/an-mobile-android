@@ -58,6 +58,12 @@ class StartConversationViewModel
 
     val operationInProgress = MutableLiveData<Boolean>()
 
+    /**
+     * The body of an sms: link shared from another app: for the message field of the conversation the user picks
+     * here, once it opens (kept for another try when a group could not be created).
+     */
+    var pendingComposerText: String? = null
+
     val chatRoomCreatedEvent: MutableLiveData<Event<String>> by lazy {
         MutableLiveData()
     }

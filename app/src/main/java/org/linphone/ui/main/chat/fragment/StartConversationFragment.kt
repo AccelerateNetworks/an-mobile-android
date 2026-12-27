@@ -84,6 +84,14 @@ class StartConversationFragment : GenericAddressPickerFragment() {
             viewModel.selectRecipientsForGroup(recipients)
         }
 
+        // text shared from another app: its number(s) or the text in the search, its sms: body kept for the
+        // conversation the user picks
+        sharedViewModel.shareToCompose?.let { compose ->
+            sharedViewModel.shareToCompose = null
+            viewModel.pendingComposerText = compose.body
+            viewModel.searchFilter.value = compose.search
+        }
+
         viewModel.modelsList.observe(
             viewLifecycleOwner
         ) {
@@ -102,6 +110,10 @@ class StartConversationFragment : GenericAddressPickerFragment() {
                 Log.i(
                     "$TAG Conversation [$conversationId] has been created, navigating to it"
                 )
+                viewModel.pendingComposerText?.let { text ->
+                    viewModel.pendingComposerText = null
+                    sharedViewModel.composerPrefill = Pair(conversationId, text)
+                }
                 sharedViewModel.showConversationEvent.value = Event(conversationId)
                 goBack()
             }

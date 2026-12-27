@@ -162,4 +162,13 @@ class PhoneEntryTest {
         }
     }
 
+    @Test
+    fun `digits inside a web link are not a number`() {
+        assertEquals(PhoneEntry.Result.NotANumber, PhoneEntry.parse("https://example.com/item/2065551234"))
+        assertEquals(PhoneEntry.Result.NotANumber, PhoneEntry.parse("see http://example.com/2026/12/26/4255559876"))
+        assertEquals(
+            PhoneEntry.Result.Numbers(listOf("12065551234")),
+            PhoneEntry.parse("(206) 555-1234 https://example.com/4255559876")
+        )
+    }
 }

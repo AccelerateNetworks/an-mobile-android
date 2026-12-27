@@ -30,6 +30,7 @@ import org.linphone.core.Friend
 import org.linphone.ui.main.chat.model.MessageModel
 import org.linphone.ui.main.recordings.model.RecordingModel
 import org.linphone.utils.Event
+import org.linphone.utils.SharedText
 
 class SharedMainViewModel
     @UiThread
@@ -132,6 +133,20 @@ class SharedMainViewModel
     var groupRecipientsToSelect: List<String> = emptyList()
 
     val filesToShareFromIntent = MutableLiveData<ArrayList<String>>()
+
+    /** Text or a link shared from another app (SharedText): opens New conversation with its search. */
+    val shareComposeEvent: MutableLiveData<Event<SharedText.Compose>> by lazy {
+        MutableLiveData()
+    }
+
+    /** For New conversation when it opens: the shared text's search, and the body of its sms: link. */
+    var shareToCompose: SharedText.Compose? = null
+
+    /**
+     * The shared sms: body for the message field of the conversation the user picked in New conversation (its ID,
+     * the text): filled in once that one opens, never in another, and not sent.
+     */
+    var composerPrefill: Pair<String, String>? = null
 
     val messageToForwardEvent: MutableLiveData<Event<MessageModel>> by lazy {
         MutableLiveData()

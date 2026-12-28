@@ -1221,6 +1221,45 @@ class CoreContext
         core.deleteChatRoom(room)
     }
 
+    /**
+     * Drops linphone.org list server and conference factory URIs (see [org.linphone.utils.UpstreamServiceUris])
+     * from the config, every friend list and every account, unless an account is on linphone.org.
+     */
+    @WorkerThread
+    private fun dropUpstreamServiceUris(core: Core) {
+        val accountDomains = core.accountList.map { it.params.identityAddress?.domain }
+
+        fun drop(domain: String?) = org.linphone.utils.UpstreamServiceUris.shouldDrop(domain, accountDomains)
+
+        val rlsUri = core.config.getString("sip", "rls_uri", "").orEmpty()
+        if (drop(org.linphone.utils.UpstreamServiceUris.sipUriDomain(rlsUri))) {
+            Log.w("$TAG Removing upstream rls_uri [$rlsUri] from [sip] section")
+            core.config.setString("sip", "rls_uri", "")
+        }
+        for (friendList in core.friendsLists) {
+            val rls = friendList.rlsAddress ?: continue
+            if (drop(rls.domain)) {
+                Log.w("$TAG Removing upstream RLS URI [${rls.asStringUriOnly()}] from friend list [${friendList.displayName}]")
+                friendList.rlsAddress = null
+            }
+        }
+        for (account in core.accountList) {
+            val params = account.params
+            val chat = params.conferenceFactoryAddress
+            val meetings = params.audioVideoConferenceFactoryAddress
+            val dropChat = chat != null && drop(chat.domain)
+            val dropMeetings = meetings != null && drop(meetings.domain)
+            if (!dropChat && !dropMeetings) continue
+            Log.w(
+                "$TAG Removing upstream conference factories from account [${params.identityAddress?.asStringUriOnly()}]: chat [$dropChat] meetings [$dropMeetings]"
+            )
+            val clone = params.clone()
+            if (dropChat) clone.conferenceFactoryAddress = null
+            if (dropMeetings) clone.audioVideoConferenceFactoryAddress = null
+            account.params = clone
+        }
+    }
+
     @WorkerThread
     fun onCoreStarted() {
         Log.i("$TAG Core started, updating configuration if required")
@@ -1318,6 +1357,9 @@ class CoreContext
             core.logCollectionUploadServerUrl = null
         }
         autoLogUploader.start(core)
+
+        // Every start: provisioning restarts the core and the friends DB keeps its own copy
+        dropUpstreamServiceUris(core)
 
         // Seed +6 dB mic gain default once for existing installs without overwriting user adjustments (#38)
         if (org.linphone.utils.AudioGainConfig.seedDefaultMicGainIfUnset(

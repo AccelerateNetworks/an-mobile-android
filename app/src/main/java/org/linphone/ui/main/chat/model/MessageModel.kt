@@ -65,6 +65,7 @@ import org.linphone.utils.AudioUtils
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.MentionText
 import org.linphone.utils.PatternClickableSpan
 import org.linphone.utils.SpannableClickedListener
 import org.linphone.utils.TimestampUtils
@@ -710,13 +711,22 @@ class MessageModel
             return
         }
 
-        // Check for mentions
+        // Check for mentions: "@<user>" and, for phone number members, "@(206) 858-9310" (spaces included, so
+        // looked for first)
         val chatRoom = chatMessage.chatRoom
+        val members = arrayListOf<Address>()
+        members.addAll(chatRoom.participants.map { it.address })
+        members.add(chatRoom.peerAddress)
+        members.add(chatRoom.localAddress)
+        val mentions = arrayListOf<Triple<Int, Int, Address?>>()
+        for (found in MentionText.formattedNumberMentions(rawTextContent, members.map { it.username })) {
+            mentions.add(Triple(found.start, found.end, members[found.index]))
+        }
         val matcher = Pattern.compile(MENTION_REGEXP).matcher(rawTextContent)
-        var offset = 0
         while (matcher.find()) {
             val start = matcher.start()
             val end = matcher.end()
+            if (mentions.any { start < it.second && end > it.first }) continue
             val source = rawTextContent.subSequence(start + 1, end).toString().lowercase() // +1 to remove @
             Log.d("$TAG Found mention [$source]")
 
@@ -732,6 +742,12 @@ class MessageModel
                     it.address.username?.lowercase() == source
                 }?.address
             }
+            mentions.add(Triple(start, end, address))
+        }
+        mentions.sortBy { it.first }
+
+        var offset = 0
+        for ((start, end, address) in mentions) {
             // Find display name for address
             if (address != null) {
                 val avatarModel = coreContext.contactsManager.getContactAvatarModelForAddress(
@@ -740,7 +756,7 @@ class MessageModel
                 val friend = avatarModel.friend
                 val displayName = friend.name ?: LinphoneUtils.getDisplayName(address)
                 Log.i(
-                    "$TAG Using display name [$displayName] instead of mention username [$source]"
+                    "$TAG Using display name [$displayName] instead of mention [${rawTextContent.substring(start, end)}]"
                 )
 
                 spannableBuilder.replace(start + offset, end + offset, "@$displayName")
@@ -771,7 +787,7 @@ class MessageModel
                     start + offset + displayName.length + 1,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
-                offset += displayName.length - source.length
+                offset += displayName.length + 1 - (end - start)
             }
         }
 

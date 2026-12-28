@@ -57,6 +57,7 @@ import org.linphone.utils.AudioUtils
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.MentionText
 
 class SendMessageInConversationViewModel
     @UiThread
@@ -672,13 +673,17 @@ class SendMessageInConversationViewModel
         val participantsList = arrayListOf<ParticipantModel>()
 
         if (::chatRoom.isInitialized) {
-            for (participant in chatRoom.participants) {
+            // Never offer our own account, nor the texting bridge's web device of our extension
+            val ownUsernames = listOf(chatRoom.localAddress.username, chatRoom.me?.address?.username)
+            val pickable = MentionText.pickable(chatRoom.participants.toList(), { it.address.username }, ownUsernames)
+            for (participant in pickable) {
                 val model = ParticipantModel(participant.address, onClicked = { clicked ->
                     Log.i("$TAG Clicked on participant [${clicked.sipUri}]")
                     coreContext.postOnCoreThread {
                         val username = clicked.address.username
                         if (!username.isNullOrEmpty()) {
-                            participantUsernameToAddEvent.postValue(Event(username.substring(participantsListFilter.length)))
+                            // The whole mention after the '@': what was typed after it is replaced
+                            participantUsernameToAddEvent.postValue(Event(MentionText.insertion(username)))
                         }
                     }
                 })

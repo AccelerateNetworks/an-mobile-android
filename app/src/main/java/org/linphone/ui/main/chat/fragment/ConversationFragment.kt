@@ -86,6 +86,7 @@ import org.linphone.utils.ConfirmationDialogModel
 import org.linphone.utils.DialogUtils
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
+import org.linphone.utils.MentionText
 import org.linphone.utils.RecyclerViewHeaderDecoration
 import org.linphone.utils.RecyclerViewSwipeUtils
 import org.linphone.utils.RecyclerViewSwipeUtilsCallback
@@ -317,6 +318,16 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         }
 
         override fun afterTextChanged(editable: Editable?) {
+            // A space typed right after a mention just put in is not doubled
+            val inserted = mentionInserted
+            if (inserted != null && editable != null && editable.toString() != inserted.first) {
+                mentionInserted = null
+                if (MentionText.absorbingSpace(inserted.first, inserted.second, editable.toString()) != null) {
+                    editable.delete(inserted.second, inserted.second + 1)
+                    return
+                }
+            }
+
             if (viewModel.isGroup.value == true) {
                 val split = editable.toString().split(" ")
                 if (split.isNotEmpty()) {
@@ -343,6 +354,9 @@ open class ConversationFragment : SlidingPaneChildFragment() {
             }
         }
     }
+
+    // The message right after a mention was put in it, and the cursor then, until the next keystroke
+    private var mentionInserted: Pair<String, Int>? = null
 
     private lateinit var scrollListener: RecyclerViewScrollListener
 
@@ -837,10 +851,19 @@ open class ConversationFragment : SlidingPaneChildFragment() {
         }
 
         sendMessageViewModel.participantUsernameToAddEvent.observe(viewLifecycleOwner) {
-            it.consume { username ->
-                Log.i("$TAG Adding username [$username] after '@'")
-                // Also add a space for convenience
-                binding.sendArea.messageToSend.addCharacterAtPosition("$username ")
+            it.consume { mention ->
+                Log.i("$TAG Adding mention [$mention] after '@'")
+                val field = binding.sendArea.messageToSend
+                val editable = field.text ?: return@consume
+                val cursor = field.selectionStart.coerceIn(0, editable.length)
+                val at = editable.lastIndexOf('@', (cursor - 1).coerceAtLeast(0))
+                // Replace what was typed after the '@' to filter the list; also add a space for convenience
+                val from = if (at >= 0 && at < cursor) at + 1 else cursor
+                mentionInserted = null
+                editable.replace(from, cursor, "$mention ")
+                val end = from + mention.length + 1
+                field.setSelection(end.coerceAtMost(editable.length))
+                mentionInserted = Pair(editable.toString(), end)
             }
         }
 

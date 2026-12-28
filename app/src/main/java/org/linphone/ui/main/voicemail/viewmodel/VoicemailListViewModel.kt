@@ -35,8 +35,7 @@ import kotlinx.coroutines.withContext
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.R
 import org.linphone.core.Core
-import org.linphone.core.CoreListenerStub
-import org.linphone.core.MessageWaitingIndication
+import org.linphone.core.VoicemailCountWatcher
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.voicemail.VoicemailApi
@@ -75,29 +74,23 @@ class VoicemailListViewModel : GenericViewModel() {
         }
     }
 
-    private val coreListener = object : CoreListenerStub() {
-        @WorkerThread
-        override fun onMessageWaitingIndicationChanged(
-            core: Core,
-            event: org.linphone.core.Event,
-            mwi: MessageWaitingIndication
-        ) {
-            Log.i("$TAG [MWI] changed, refreshing voicemail list")
-            refresh()
-        }
+    // Our own message-summary subscription while the UI is in the foreground, and the SDK's MWI
+    private val voicemailCountListener = VoicemailCountWatcher.Listener { _, _ ->
+        Log.i("$TAG [MWI] changed, refreshing voicemail list")
+        refresh()
     }
 
     init {
         fetchInProgress.value = true
         coreContext.postOnCoreThread { core ->
-            core.addListener(coreListener)
+            coreContext.voicemailCountWatcher.addListener(voicemailCountListener)
             api = VoicemailApi.fromConfig(core.config)
             fetch()
         }
     }
 
     override fun onCleared() {
-        coreContext.postOnCoreThread { core -> core.removeListener(coreListener) }
+        coreContext.postOnCoreThread { coreContext.voicemailCountWatcher.removeListener(voicemailCountListener) }
         stopPlayback()
         cacheDir.listFiles()?.forEach { it.delete() }
         super.onCleared()

@@ -93,6 +93,8 @@ class CoreContext
 
     val contactsManager = ContactsManager()
 
+    val voicemailCountWatcher = VoicemailCountWatcher()
+
     val notificationsManager = NotificationsManager(context)
 
     // an-tunnel: second (cellular) path for calls while on Wi-Fi
@@ -895,6 +897,7 @@ class CoreContext
         }
         core.isAutoIterateEnabled = true
         core.addListener(coreListener)
+        voicemailCountWatcher.attach(core)
         PhoneReadNotices.recover(core)
         core.addListener(phoneNoticesListener)
 
@@ -1542,7 +1545,10 @@ class CoreContext
 
     @UiThread
     fun onForeground() {
+        voicemailCountWatcher.setForeground(true)
         postOnCoreThread {
+            voicemailCountWatcher.onForegroundChanged(core)
+
             // We can't rely on defaultAccount?.params?.isPublishEnabled
             // as it will be modified by the SDK when changing the presence status
             if (corePreferences.publishPresence) {
@@ -1568,7 +1574,11 @@ class CoreContext
 
     @UiThread
     fun onBackground() {
+        voicemailCountWatcher.setForeground(false)
         postOnCoreThread {
+            // Ends the voicemail count subscription at once (SUBSCRIBE with Expires 0)
+            voicemailCountWatcher.onForegroundChanged(core)
+
             // We can't rely on defaultAccount?.params?.isPublishEnabled
             // as it will be modified by the SDK when changing the presence status
             if (corePreferences.publishPresence) {

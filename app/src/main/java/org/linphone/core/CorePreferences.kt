@@ -101,6 +101,14 @@ class CorePreferences
             config.setString("app", "provisioning_known_identities", value)
         }
 
+    // The default account's last voicemail count, shown at start until the fresh NOTIFY arrives (see VoicemailCount)
+    @get:AnyThread @set:WorkerThread
+    var voicemailCountCache: String
+        get() = config.getString("app", "voicemail_count_cache", "").orEmpty()
+        set(value) {
+            config.setString("app", "voicemail_count_cache", value)
+        }
+
     @get:AnyThread @set:WorkerThread
     var linphoneConfigurationVersion: Int
         get() = config.getInt("app", "config_version", 52005)

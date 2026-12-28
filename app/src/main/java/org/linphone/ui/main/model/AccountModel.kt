@@ -34,9 +34,10 @@ import org.linphone.core.ChatRoom
 import org.linphone.core.ConsolidatedPresence
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
-import org.linphone.core.MessageWaitingIndication
 import org.linphone.core.RegistrationState
 import org.linphone.core.SecurityLevel
+import org.linphone.core.VoicemailCount
+import org.linphone.core.VoicemailCountWatcher
 import org.linphone.core.tools.Log
 import org.linphone.utils.AppUtils
 import org.linphone.utils.LinphoneUtils
@@ -81,28 +82,12 @@ class AccountModel
             )
             update()
         }
+    }
 
-        @WorkerThread
-        override fun onMessageWaitingIndicationChanged(
-            account: Account,
-            mwi: MessageWaitingIndication
-        ) {
-            Log.i(
-                "$TAG Account [${account.params.identityAddress?.asStringUriOnly()}] has received a MWI NOTIFY. ${if (mwi.hasMessageWaiting()) "Message(s) are waiting." else "No message is waiting."}}"
-            )
-            showMwi.postValue(mwi.hasMessageWaiting())
-            for (summary in mwi.summaries) {
-                val context = summary.contextClass
-                val nbNew = summary.nbNew
-                val nbNewUrgent = summary.nbNewUrgent
-                val nbOld = summary.nbOld
-                val nbOldUrgent = summary.nbOldUrgent
-                Log.i(
-                    "$TAG [MWI] [$context]: new [$nbNew] urgent ($nbNewUrgent), old [$nbOld] urgent ($nbOldUrgent)"
-                )
-
-                voicemailCount.postValue(nbNew.toString())
-            }
+    // From our own message-summary subscription (UI in the foreground) and from the SDK's MWI
+    private val voicemailCountListener = VoicemailCountWatcher.Listener { changed, count ->
+        if (changed == account) {
+            showVoicemailCount(count)
         }
     }
 
@@ -130,11 +115,13 @@ class AccountModel
     init {
         account.addListener(accountListener)
         coreContext.core.addListener(coreListener)
+        coreContext.voicemailCountWatcher.addListener(voicemailCountListener)
 
         isDefault.postValue(false)
         presenceStatus.postValue(ConsolidatedPresence.Offline)
         showMwi.postValue(false)
         voicemailCount.postValue("")
+        coreContext.voicemailCountWatcher.countFor(account)?.let { showVoicemailCount(it) }
 
         update()
     }
@@ -143,6 +130,14 @@ class AccountModel
     fun destroy() {
         coreContext.core.removeListener(coreListener)
         account.removeListener(accountListener)
+        coreContext.voicemailCountWatcher.removeListener(voicemailCountListener)
+    }
+
+    @WorkerThread
+    private fun showVoicemailCount(count: VoicemailCount) {
+        Log.i("$TAG [MWI] Account [$identity]: waiting [${count.waiting}] new [${count.newCount}] old [${count.oldCount}]")
+        showMwi.postValue(count.waiting)
+        count.newCount?.let { voicemailCount.postValue(it.toString()) }
     }
 
     @UiThread

@@ -39,9 +39,10 @@ import org.linphone.core.ConfiguringState
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.GlobalState
-import org.linphone.core.MessageWaitingIndication
 import org.linphone.core.RegistrationState
 import org.linphone.core.VFS
+import org.linphone.core.VoicemailCount
+import org.linphone.core.VoicemailCountWatcher
 import org.linphone.core.tools.AndroidPlatformHelper
 import org.linphone.core.tools.Log
 import org.linphone.ui.main.voicemail.VoicemailApi
@@ -331,9 +332,9 @@ class MainViewModel
                     addAlert(DEFAULT_ACCOUNT_DISABLED, label)
                 }
 
-                val mwi = account.latestReceivedMessageWaitingIndication
-                if (mwi != null) {
-                    parseMwiEvent(mwi)
+                val count = coreContext.voicemailCountWatcher.countFor(account)
+                if (count != null) {
+                    showVoicemailCount(count)
                 } else {
                     removeAlert(MWI_MESSAGES_WAITING)
                     mwiNewMessages = false
@@ -373,18 +374,12 @@ class MainViewModel
                 syncDoNotDisturbAlertOnCoreThread()
             }
         }
+    }
 
-        @WorkerThread
-        override fun onMessageWaitingIndicationChanged(
-            core: Core,
-            event: org.linphone.core.Event,
-            mwi: MessageWaitingIndication
-        ) {
-            val address = mwi.accountAddress
-            val defaultAccountAddress = core.defaultAccount?.params?.identityAddress
-            if (defaultAccountAddress != null && address?.weakEqual(defaultAccountAddress) == true) {
-                parseMwiEvent(mwi)
-            }
+    // From our own message-summary subscription (UI in the foreground) and from the SDK's MWI
+    private val voicemailCountListener = VoicemailCountWatcher.Listener { account, count ->
+        if (account == coreContext.core.defaultAccount) {
+            showVoicemailCount(count)
         }
     }
 
@@ -403,6 +398,7 @@ class MainViewModel
             accountsFound = core.accountList.size
 
             core.addListener(coreListener)
+            coreContext.voicemailCountWatcher.addListener(voicemailCountListener)
 
             if (!core.isNetworkReachable && core.globalState == GlobalState.On) {
                 Log.w("$TAG Core is ON & network is not reachable!")
@@ -429,9 +425,10 @@ class MainViewModel
                 }
 
                 mwiNewMessages = false
-                val mwi = defaultAccount.latestReceivedMessageWaitingIndication
-                if (mwi != null) {
-                    parseMwiEvent(mwi)
+                // The last count received, else the one kept from the previous run until the fresh NOTIFY arrives
+                val count = coreContext.voicemailCountWatcher.countFor(defaultAccount)
+                if (count != null) {
+                    showVoicemailCount(count)
                 }
             }
         }
@@ -459,6 +456,7 @@ class MainViewModel
 
         coreContext.postOnCoreThread { core ->
             core.removeListener(coreListener)
+            coreContext.voicemailCountWatcher.removeListener(voicemailCountListener)
         }
     }
 
@@ -814,21 +812,20 @@ class MainViewModel
     }
 
     @WorkerThread
-    private fun parseMwiEvent(mwi: MessageWaitingIndication) {
-        if (mwi.hasMessageWaiting()) {
-            val summaries = mwi.summaries
-            Log.i(
-                "$TAG [MWI] Messages are waiting ([${summaries.size}] summaries)"
-            )
-            if (summaries.isNotEmpty()) {
-                val summary = summaries.first()
+    private fun showVoicemailCount(count: VoicemailCount) {
+        if (count.waiting) {
+            Log.i("$TAG [MWI] Messages are waiting")
+            val nbNew = count.newCount
+            if (nbNew != null) {
                 val label = AppUtils.getStringWithPlural(
                     R.plurals.mwi_messages_are_waiting,
-                    summary.nbNew,
-                    summary.nbNew.toString()
+                    nbNew,
+                    nbNew.toString()
                 )
-                Log.i("$TAG [MWI] Showing alert with [${summary.nbNew}] new message(s)")
-                addAlert(MWI_MESSAGES_WAITING, label)
+                Log.i("$TAG [MWI] Showing alert with [$nbNew] new message(s)")
+                // A new count replaces the label (the count kept from the last run, then the fresh NOTIFY)
+                val shown = alertsList.find { it.first == MWI_MESSAGES_WAITING }
+                addAlert(MWI_MESSAGES_WAITING, label, forceUpdate = shown != null && shown.second != label)
                 mwiNewMessages = true
             }
         } else {

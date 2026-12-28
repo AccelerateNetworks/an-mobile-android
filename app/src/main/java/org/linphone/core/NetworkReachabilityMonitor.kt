@@ -170,6 +170,7 @@ class NetworkReachabilityMonitor(
     fun onCoreOn() {
         if (!registered) return
         Log.i("$TAG Core is on, telling it the network state again")
+        applyDns()
         reportedReachable = null
         reportedNetwork = null
         apply(force = true)
@@ -211,7 +212,15 @@ class NetworkReachabilityMonitor(
         if (servers.isEmpty() || servers == dnsServers) return
         dnsServers = servers
         Log.i("$TAG DNS servers are now $servers")
-        core.setDnsServers(servers.toTypedArray())
+        applyDns()
+    }
+
+    // Set as the app's own list: with a plain setDnsServers the SDK puts back the list its platform helper read
+    // at Core start every time the network is reported reachable (auto_net_state_mon=0 never refreshes that
+    // copy), so after a network change every lookup kept going to the first network's servers
+    private fun applyDns() {
+        if (dnsServers.isEmpty()) return
+        core.setDnsServersApp(dnsServers.toTypedArray())
     }
 
     @WorkerThread

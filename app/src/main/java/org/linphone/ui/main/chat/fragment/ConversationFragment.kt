@@ -254,8 +254,10 @@ open class ConversationFragment : SlidingPaneChildFragment() {
             Log.i("$TAG [$unreadCount] unread messages, scrolling to first one")
             scrollToFirstUnreadMessageOrBottom()
         } else {
-            // A picture at the end grows once decoded, which used to leave it below the fold
-            scrollPin.pin(adapter.currentList.last(), adapter.itemCount - 1)
+            // A picture at the end grows once decoded, which used to leave it below the fold. A conversation
+            // with no events at all (none kept, or all deleted) has nothing to keep in view.
+            val newest = adapter.currentList.lastOrNull() ?: return
+            scrollPin.pin(newest, adapter.itemCount - 1)
         }
     }
 
@@ -285,7 +287,7 @@ open class ConversationFragment : SlidingPaneChildFragment() {
                     scrollToSentMessage = false
                     Log.i("$TAG Message sent by the user added at the end, scrolling to it")
                     viewModel.isUserScrollingUp.value = false
-                    scrollPin.pin(adapter.currentList.last(), adapter.itemCount - 1)
+                    scrollPin.pin(adapter.currentList.lastOrNull() ?: return, adapter.itemCount - 1)
                     return
                 }
             }

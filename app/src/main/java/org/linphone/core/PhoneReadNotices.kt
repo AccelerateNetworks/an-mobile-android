@@ -26,8 +26,9 @@ import org.linphone.core.tools.Log
 /**
  * No delivered or read notice to a phone number (PhoneNumberPeer). The SDK only has the Core-wide ImNotifPolicy and
  * checks it right after the message-received callbacks (delivered), inside markAsRead (read) and right after a
- * picture of a text already read finishes downloading (read): it is turned off for a 1-1 text with a number just
- * before, and put back right after. The value to put back is kept in the config in case the process ends in between.
+ * picture of a text already read finishes downloading (read): it is turned off just before and put back right after.
+ * Delivered: off for a batch with a text from a number (1-1 or group). Read: off in a 1-1 with a number and in a
+ * group with a number among its members. The value to put back is kept in the config in case the process ends in between.
  * Core thread only.
  */
 object PhoneReadNotices {
@@ -54,10 +55,22 @@ object PhoneReadNotices {
     }
 
     @WorkerThread
-    fun sendsReadNotices(room: ChatRoom): Boolean = PhoneNumberPeer.sendsReadNotices(
-        room.hasCapability(ChatRoom.Capabilities.Basic.toInt()),
-        room.peerAddress?.username
-    )
+    fun sendsReadNotices(room: ChatRoom): Boolean {
+        val basic = room.hasCapability(ChatRoom.Capabilities.Basic.toInt())
+        return PhoneNumberPeer.sendsReadNotices(
+            basic,
+            room.peerAddress?.username,
+            if (basic) emptyList() else room.participants.map { it.address.username }
+        )
+    }
+
+    @WorkerThread
+    private fun sendsDeliveredNotices(room: ChatRoom, messages: Array<out ChatMessage?>): Boolean =
+        PhoneNumberPeer.sendsDeliveredNotices(
+            room.hasCapability(ChatRoom.Capabilities.Basic.toInt()),
+            room.peerAddress?.username,
+            messages.filterNotNull().filter { !it.isOutgoing }.map { it.fromAddress.username }
+        )
 
     /** At Core creation: puts back a delivered switch left off by a process that ended mid-way. */
     @WorkerThread
@@ -78,11 +91,14 @@ object PhoneReadNotices {
         savedDisplayed = null
     }
 
-    /** From the message(s) received callbacks, before the SDK decides on the delivered notice of this conversation. */
+    /**
+     * From the message(s) received callbacks, before the SDK decides on the delivered notices of these texts: none
+     * when one of them comes from a number.
+     */
     @WorkerThread
-    fun beforeDeliveredNotice(core: Core, room: ChatRoom) {
+    fun beforeDeliveredNotice(core: Core, room: ChatRoom, messages: Array<out ChatMessage?>) {
         val policy = core.imNotifPolicy ?: return
-        val send = sendsReadNotices(room)
+        val send = sendsDeliveredNotices(room, messages)
         if (savedDelivered == null) {
             if (send) return
             savedDelivered = policy.sendImdnDelivered
@@ -100,7 +116,7 @@ object PhoneReadNotices {
         savedDelivered = null
     }
 
-    /** Texts received in a 1-1 with a number: their pictures will not send a read notice once downloaded. */
+    /** Texts received where read notices are off: their pictures will not send a read notice once downloaded. */
     @WorkerThread
     fun watchDownloads(room: ChatRoom, messages: Array<out ChatMessage?>) {
         if (sendsReadNotices(room)) return

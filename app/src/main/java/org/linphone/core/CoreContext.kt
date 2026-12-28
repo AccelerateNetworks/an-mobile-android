@@ -245,14 +245,14 @@ class CoreContext
     private val phoneNoticesListener = object : CoreListenerStub() {
         @WorkerThread
         override fun onMessageReceived(core: Core, chatRoom: ChatRoom, message: ChatMessage) {
-            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom)
+            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom, arrayOf(message))
             PhoneReadNotices.watchDownloads(chatRoom, arrayOf(message))
             coreThread.post { PhoneReadNotices.afterDeliveredNotices(core) }
         }
 
         @WorkerThread
         override fun onMessagesReceived(core: Core, chatRoom: ChatRoom, messages: Array<out ChatMessage?>) {
-            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom)
+            PhoneReadNotices.beforeDeliveredNotice(core, chatRoom, messages)
             PhoneReadNotices.watchDownloads(chatRoom, messages)
             coreThread.post { PhoneReadNotices.afterDeliveredNotices(core) }
         }

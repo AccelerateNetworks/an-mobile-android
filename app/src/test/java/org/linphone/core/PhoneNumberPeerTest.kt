@@ -77,7 +77,7 @@ class PhoneNumberPeerTest {
     }
 
     // Rooms: 1 basic 1-1 with a number, 2 basic 1-1 with extension 102, 3 group, 4 basic 1-1 with a +1 number,
-    // 5 old 1-1 on the group chat server with a number (not basic)
+    // 5 old 1-1 on the group chat server with a number (not basic). Addresses 7 and 8: alice and a number's device
     private fun fixture(): File {
         val dbFile = tmp.newFile("linphone.db")
         val stream = javaClass.classLoader!!.getResourceAsStream("liblinphone_5_5_46_schema.sql")!!
@@ -90,7 +90,8 @@ class PhoneNumberPeerTest {
                 INSERT INTO sip_address (id, value) VALUES (1, 'sip:101@example.org'),
                 (2, 'sip:12065550101@example.org;transport=tcp'), (3, 'sip:102@example.org'),
                 (4, 'sip:focus@example.org;conf-id=team'), (5, 'sips:+12065550177@example.org'),
-                (6, 'sip:chatroom-a@example.org')
+                (6, 'sip:chatroom-a@example.org'), (7, 'sip:alice@example.org'),
+                (8, 'sips:+12065550188@example.org;gr=urn:uuid:0000')
                 """.trimIndent()
             )
             db.exec("INSERT INTO chat_room VALUES (1, 2, 1, '2026-12-01 10:00:00', '2026-12-01 10:00:00', 33, '', 0, 0, 0, 0, 86400, 0, 0, 0)")
@@ -107,6 +108,10 @@ class PhoneNumberPeerTest {
                 listOf(1, 4, 2, 1, 0, 0, 0),
                 listOf(2, 1, 3, 1, 0, 1, 1),
                 listOf(3, 1, 2, 4, 0, 1, 1),
+                listOf(3, 2, 7, 4, 0, 1, 1),
+                listOf(3, 3, 8, 4, 0, 1, 0),
+                listOf(3, 4, 1, 4, 1, 1, 1),
+                listOf(3, 5, 2, 4, 0, 0, 1),
                 listOf(4, 1, 5, 1, 0, 1, 0),
                 listOf(5, 1, 2, 6, 0, 1, 1)
             )
@@ -133,10 +138,10 @@ class PhoneNumberPeerTest {
     }
 
     @Test
-    fun `only incoming marks of basic 1-1 rooms with a number are cleared`() {
+    fun `incoming marks owed to numbers are cleared, in groups the delivered one only`() {
         val db = fixture()
         val cleared = JdbcSqlDriver(db.absolutePath).use { PhoneNumberPeer.clearOwed(it) }
-        assertEquals(3, cleared)
+        assertEquals(6, cleared)
         assertEquals(
             mapOf(
                 11 to "0/0", // number, incoming: cleared
@@ -144,9 +149,13 @@ class PhoneNumberPeerTest {
                 13 to "1/1", // number, outgoing: kept
                 14 to "0/0", // nothing owed
                 21 to "1/1", // extension: kept
-                31 to "1/1", // group: kept
+                31 to "0/1", // group, from a number: delivered cleared, read kept
+                32 to "1/1", // group, from alice: kept
+                33 to "0/0", // group, from a +1 number's device (gr): delivered cleared
+                34 to "1/1", // group, outgoing: kept
+                35 to "0/1", // group, from a number, read only: kept
                 41 to "0/0", // +1 number: cleared
-                51 to "1/1" // not a basic room: kept
+                51 to "0/1" // old 1-1 on the group chat server, from a number: delivered cleared
             ),
             owed(db)
         )
@@ -184,5 +193,40 @@ class PhoneNumberPeerTest {
         assertTrue(PhoneNumberPeer.sendsReadNotices(false, "12065551234"))
         assertEquals("12065551234", PhoneNumberPeer.userPart("sips:12065551234@example.org;transport=tls"))
         assertEquals("+12065551234", PhoneNumberPeer.userPart("sip:+12065551234@example.org"))
+    }
+
+    @Test
+    fun `delivered notices off for a batch with a text from a number`() {
+        // 1-1: unchanged
+        assertFalse(PhoneNumberPeer.sendsDeliveredNotices(true, "12065551234", listOf("12065551234")))
+        assertTrue(PhoneNumberPeer.sendsDeliveredNotices(true, "102", listOf("102")))
+        assertTrue(PhoneNumberPeer.sendsDeliveredNotices(true, "102", emptyList()))
+        // Group, all from app users
+        assertTrue(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-a", listOf("alice", "bob")))
+        // Group, from a number in any spelling
+        assertFalse(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-a", listOf("12068589310")))
+        assertFalse(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-a", listOf("+12068589310")))
+        // Mixed batch: one switch for all of it
+        assertFalse(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-a", listOf("alice", "2068589310")))
+        // Unknown sender: kept
+        assertTrue(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-a", listOf(null)))
+        // Old 1-1 on the group chat server with a number
+        assertFalse(PhoneNumberPeer.sendsDeliveredNotices(false, "chatroom-b", listOf("12065551234")))
+    }
+
+    @Test
+    fun `read notices off in a group with a number among its members`() {
+        // 1-1: unchanged, members not looked at
+        assertFalse(PhoneNumberPeer.sendsReadNotices(true, "12065551234", emptyList()))
+        assertTrue(PhoneNumberPeer.sendsReadNotices(true, "102", emptyList()))
+        assertTrue(PhoneNumberPeer.sendsReadNotices(true, "102", listOf("12065551234")))
+        // Group of app users
+        assertTrue(PhoneNumberPeer.sendsReadNotices(false, "chatroom-a", listOf("alice", "bob")))
+        assertTrue(PhoneNumberPeer.sendsReadNotices(false, "chatroom-a", emptyList()))
+        // Group with a number among its members, whoever sent the text
+        assertFalse(PhoneNumberPeer.sendsReadNotices(false, "chatroom-a", listOf("alice", "12068589310")))
+        assertFalse(PhoneNumberPeer.sendsReadNotices(false, "chatroom-a", listOf("+12068589310")))
+        // Extensions and other short user parts are not numbers
+        assertTrue(PhoneNumberPeer.sendsReadNotices(false, "chatroom-a", listOf("102", "1065551234", null)))
     }
 }

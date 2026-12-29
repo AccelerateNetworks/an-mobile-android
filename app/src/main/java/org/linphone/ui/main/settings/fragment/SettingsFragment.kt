@@ -130,7 +130,8 @@ class SettingsFragment : GenericMainFragment() {
 
     private val tunnelMultipathListener = object : AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-            viewModel.tunnelMultipathIndex.value = position
+            // Saved at once, not only when leaving Settings
+            viewModel.selectTunnelMultipath(position)
         }
 
         override fun onNothingSelected(parent: AdapterView<*>?) {
@@ -342,10 +343,11 @@ class SettingsFragment : GenericMainFragment() {
         )
         tunnelMultipathAdapter.setDropDownViewResource(R.layout.generic_dropdown_cell)
         binding.tunnelSettings.tunnelMultipathSpinner.adapter = tunnelMultipathAdapter
-        binding.tunnelSettings.tunnelMultipathSpinner.onItemSelectedListener = tunnelMultipathListener
 
         viewModel.tunnelMultipathIndex.observe(viewLifecycleOwner) { index ->
             binding.tunnelSettings.tunnelMultipathSpinner.setSelection(index)
+            // Only once the stored value is shown: the spinner's first layout reports item 0
+            binding.tunnelSettings.tunnelMultipathSpinner.onItemSelectedListener = tunnelMultipathListener
         }
 
         viewModel.doNotDisturb.observe(viewLifecycleOwner) {

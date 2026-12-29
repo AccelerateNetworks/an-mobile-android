@@ -39,6 +39,7 @@ import org.linphone.core.Factory
 import org.linphone.core.FriendList
 import org.linphone.core.MediaEncryption
 import org.linphone.core.Tunnel
+import org.linphone.core.TunnelMultipathPolicy
 import org.linphone.core.VFS
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
@@ -224,7 +225,11 @@ class SettingsViewModel
 
     // an-tunnel multipath: [tunnel] an_multipath, index into these lists
     val tunnelMultipathIndex = MutableLiveData<Int>()
-    val tunnelMultipathValues = arrayListOf("off", "standby", "duplicate")
+    val tunnelMultipathValues = ArrayList(TunnelMultipathPolicy.VALUES)
+
+    // Index stored in the config, null until setupTunnel() read it
+    @Volatile
+    private var tunnelMultipathStored: Int? = null
     val tunnelMultipathLabels = arrayListOf(
         AppUtils.getString(R.string.settings_tunnel_multipath_off_label),
         AppUtils.getString(R.string.settings_tunnel_multipath_standby_label),
@@ -873,14 +878,11 @@ class SettingsViewModel
             }
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
-            val multipath = coreContext.core.config.getString("tunnel", "an_multipath", "off")
-            tunnelMultipathIndex.postValue(
-                when (multipath) {
-                    "standby", "1" -> 1
-                    "duplicate", "2" -> 2
-                    else -> 0
-                }
+            val multipath = TunnelMultipathPolicy.parseMode(
+                coreContext.core.config.getString("tunnel", "an_multipath", "off")
             )
+            tunnelMultipathStored = multipath
+            tunnelMultipathIndex.postValue(multipath)
         } else {
             Log.w("$TAG No tunnel config found!")
             tunnelModeIndex.postValue(0)
@@ -890,6 +892,24 @@ class SettingsViewModel
     @UiThread
     fun toggleTunnelDualMode() {
         tunnelDualMode.value = tunnelDualMode.value == false
+    }
+
+    /* The "Keep calls up with mobile data" choice is stored as soon as it is made, and handed
+     * to the tunnel library: a choice that only lived in this screen until onPause was easy
+     * to lose without any trace in the logs. */
+    @UiThread
+    fun selectTunnelMultipath(index: Int) {
+        val stored = tunnelMultipathStored ?: return // not loaded yet: the spinner's first layout
+        tunnelMultipathIndex.value = index
+        if (index == stored) return
+        tunnelMultipathStored = index
+        val value = TunnelMultipathPolicy.valueOf(index)
+        coreContext.postOnCoreThread { core ->
+            core.config.setString("tunnel", "an_multipath", value)
+            core.config.sync()
+            Log.i("$TAG Tunnel multipath (keep calls up with mobile data) set to [$value]")
+            coreContext.tunnelMultipath.onModeChanged(core)
+        }
     }
 
     @UiThread
@@ -920,7 +940,9 @@ class SettingsViewModel
                 // mirror probe at once, and with an empty server list it gives up.
                 tunnel?.addServer(config)
                 tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
-                val multipath = tunnelMultipathValues.getOrElse(tunnelMultipathIndex.value ?: 0) { "off" }
+                val multipath = TunnelMultipathPolicy.valueOf(
+                    tunnelMultipathStored ?: tunnelMultipathIndex.value ?: 0
+                )
                 core.config.setString("tunnel", "an_multipath", multipath)
                 core.config.sync()
                 Log.i("$TAG Tunnel configuration added into Core, an_multipath=$multipath")

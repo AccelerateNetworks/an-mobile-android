@@ -4,8 +4,10 @@
  * When [tunnel] an_multipath is standby or duplicate, the tunnel is in use and the phone is on
  * Wi-Fi, a call start (incoming ringing or outgoing init) requests the cellular network next to
  * Wi-Fi and hands both network handles to the tunnel library (path 0 = Wi-Fi, path 1 =
- * cellular). The cellular network is released 10 s after the last call. Roaming cellular is not
- * used unless [tunnel] an_multipath_roaming=1.
+ * cellular). A call that starts on mobile data gets the second path as soon as Wi-Fi becomes the
+ * default network during the call. Nothing is requested or watched outside calls: the cellular
+ * network is released 10 s after the last call. Roaming cellular is not used unless
+ * [tunnel] an_multipath_roaming=1.
  */
 package org.linphone.core
 
@@ -37,21 +39,47 @@ class TunnelMultipath(context: Context) {
         @JvmStatic
         private external fun nativeSetNetwork(path: Int, handle: Long): Boolean
 
+        @JvmStatic
+        private external fun nativeSetMode(mode: Int): Boolean
+
         fun setNetwork(path: Int, handle: Long): Boolean {
             val ok = nativeLoaded && nativeSetNetwork(path, handle)
             Log.i("$TAG path $path -> network handle $handle: ${if (ok) "passed to the tunnel library" else "NOT passed (no shim or symbol)"}")
             return ok
+        }
+
+        private fun setLibraryMode(mode: Int): Boolean {
+            return try {
+                nativeLoaded && nativeSetMode(mode)
+            } catch (e: UnsatisfiedLinkError) {
+                // a shim built before nativeSetMode: the SDK applies the mode at the next call
+                false
+            }
         }
     }
 
     private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var started = false // a call set multipath up; cleared by release()
+    private var callActive = false
+    private var lastDecision: TunnelMultipathPolicy.Decision? = null
     private var cellularCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var defaultCallback: ConnectivityManager.NetworkCallback? = null
     private var cellular: Network? = null
     private var wifi: Network? = null
     private val releaseRunnable = Runnable { release("10 s after the last call") }
+
+    /* Settings changed [tunnel] an_multipath: hand the mode to the tunnel library at once, so the
+     * tunnel session is already a multipath one when the next call starts (otherwise the SDK sets
+     * the mode at that call start and the tunnel reconnects its first path right then). */
+    @WorkerThread
+    fun onModeChanged(core: Core) {
+        val value = core.config.getString("tunnel", "an_multipath", "off")
+        val mode = TunnelMultipathPolicy.parseMode(value)
+        val applied = setLibraryMode(mode)
+        Log.i("$TAG [tunnel] an_multipath is now [$value]: ${if (applied) "applied to the tunnel library" else "applied by the SDK at the next call"}")
+    }
 
     // Reads the core on the core thread, then works on the main thread only.
     @WorkerThread
@@ -59,51 +87,103 @@ class TunnelMultipath(context: Context) {
         val active = core.calls.any {
             it.state != Call.State.End && it.state != Call.State.Released && it.state != Call.State.Error
         }
-        val mode = core.config.getString("tunnel", "an_multipath", "off") ?: "off"
+        val value = core.config.getString("tunnel", "an_multipath", "off") ?: "off"
+        val mode = TunnelMultipathPolicy.parseMode(value)
         val tunnelInUse = core.tunnel?.activated == true
         val allowRoaming = core.config.getInt("tunnel", "an_multipath_roaming", 0) != 0
-        handler.post { apply(active, mode, tunnelInUse, allowRoaming) }
+        handler.post { apply(active, value, mode, tunnelInUse, allowRoaming) }
     }
 
     // Core teardown: drop the network requests and the handles at once.
     fun destroy() {
         handler.post {
             handler.removeCallbacks(releaseRunnable)
+            callActive = false
             release("core stopped")
         }
     }
 
-    private fun apply(active: Boolean, mode: String, tunnelInUse: Boolean, allowRoaming: Boolean) {
+    private fun apply(active: Boolean, value: String, mode: Int, tunnelInUse: Boolean, allowRoaming: Boolean) {
+        callActive = active
         if (active) {
             handler.removeCallbacks(releaseRunnable)
-            if (!started) start(mode, tunnelInUse, allowRoaming)
-        } else if (started) {
-            handler.removeCallbacks(releaseRunnable)
-            handler.postDelayed(releaseRunnable, RELEASE_DELAY_MS)
+            if (!started) evaluate(value, mode, tunnelInUse, allowRoaming)
+        } else {
+            lastDecision = null
+            stopWatchingDefault()
+            if (started) {
+                handler.removeCallbacks(releaseRunnable)
+                handler.postDelayed(releaseRunnable, RELEASE_DELAY_MS)
+            }
         }
     }
 
-    private fun start(mode: String, tunnelInUse: Boolean, allowRoaming: Boolean) {
-        if (mode != "standby" && mode != "duplicate" && mode != "1" && mode != "2") return
-        if (!tunnelInUse) {
-            Log.i("$TAG multipath is $mode but the tunnel is not in use, no second path")
-            return
+    private fun defaultIsWifi(): Network? {
+        val active = connectivityManager.activeNetwork ?: return null
+        val caps = connectivityManager.getNetworkCapabilities(active) ?: return null
+        return if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) active else null
+    }
+
+    private fun evaluate(value: String, mode: Int, tunnelInUse: Boolean, allowRoaming: Boolean) {
+        val wifiDefault = defaultIsWifi()
+        val decision = TunnelMultipathPolicy.decide(mode, tunnelInUse, wifiDefault != null)
+        // One line per call and decision: the reason multipath did or did not engage
+        if (decision != lastDecision) {
+            lastDecision = decision
+            Log.i(
+                "$TAG call: [tunnel] an_multipath=[$value], tunnel in use [$tunnelInUse], default network Wi-Fi [${wifiDefault != null}] -> $decision"
+            )
         }
-        val active = connectivityManager.activeNetwork
-        val caps = active?.let { connectivityManager.getNetworkCapabilities(it) }
-        if (active == null || caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            Log.i("$TAG multipath is $mode but the phone is not on Wi-Fi, no second path")
-            return
+        when (decision) {
+            TunnelMultipathPolicy.Decision.START -> start(value, wifiDefault!!, allowRoaming)
+            TunnelMultipathPolicy.Decision.WAIT_FOR_WIFI -> watchDefault(value, mode, allowRoaming)
+            else -> {}
         }
+    }
+
+    /* The call started on mobile data (or without a validated Wi-Fi): watch the default network
+     * for the rest of the call and set the second path up once Wi-Fi is the default. */
+    private fun watchDefault(value: String, mode: Int, allowRoaming: Boolean) {
+        if (defaultCallback != null) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (defaultCallback !== this || started || !callActive) return
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return
+                Log.i("$TAG Wi-Fi network $network is now the default network during the call")
+                stopWatchingDefault()
+                start(value, network, allowRoaming)
+            }
+        }
+        try {
+            defaultCallback = cb
+            connectivityManager.registerDefaultNetworkCallback(cb, handler)
+        } catch (e: Exception) {
+            defaultCallback = null
+            Log.w("$TAG cannot watch the default network ($mode): $e")
+        }
+    }
+
+    private fun stopWatchingDefault() {
+        val cb = defaultCallback ?: return
+        defaultCallback = null
+        try {
+            connectivityManager.unregisterNetworkCallback(cb)
+        } catch (e: Exception) {
+            Log.w("$TAG unregister: $e")
+        }
+    }
+
+    private fun start(value: String, wifiNetwork: Network, allowRoaming: Boolean) {
+        stopWatchingDefault()
         started = true
-        wifi = active
-        setNetwork(PATH_WIFI, active.networkHandle)
+        wifi = wifiNetwork
+        setNetwork(PATH_WIFI, wifiNetwork.networkHandle)
         watchWifi()
-        requestCellular(mode, allowRoaming)
-        Log.i("$TAG multipath $mode: Wi-Fi $active is path 0, requesting cellular for path 1")
+        requestCellular(value, allowRoaming)
+        Log.i("$TAG multipath $value: Wi-Fi $wifiNetwork is path 0, requesting cellular for path 1")
     }
 
-    private fun requestCellular(mode: String, allowRoaming: Boolean) {
+    private fun requestCellular(value: String, allowRoaming: Boolean) {
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -153,7 +233,7 @@ class TunnelMultipath(context: Context) {
             connectivityManager.requestNetwork(request, cb, handler)
         } catch (e: Exception) {
             cellularCallback = null
-            Log.e("$TAG cannot request the cellular network ($mode): $e")
+            Log.e("$TAG cannot request the cellular network ($value): $e")
         }
     }
 
@@ -201,6 +281,7 @@ class TunnelMultipath(context: Context) {
     }
 
     private fun release(why: String) {
+        stopWatchingDefault()
         if (!started) return
         started = false
         dropCellularRequest()

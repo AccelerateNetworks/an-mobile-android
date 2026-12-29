@@ -20,6 +20,7 @@
 package org.linphone.core
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
@@ -51,6 +52,7 @@ import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.compatibility.Compatibility
 import org.linphone.contacts.ContactsManager
+import org.linphone.contacts.PresencePausePolicy
 import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
@@ -1384,6 +1386,7 @@ class CoreContext
             applyUsDialPlan(account)
         }
 
+        contactsManager.initDirectoryPresenceActive(activityMonitor.isInForeground())
         contactsManager.onCoreStarted(core)
         telecomManager.onCoreStarted(core)
         notificationsManager.onCoreStarted(core, oldVersion < 600000) // Re-create channels when migrating from a non 6.0 version
@@ -1568,7 +1571,9 @@ class CoreContext
 
     // Directory presence (busy lamps) pauses only after this long in the background, so a quick look at another
     // app does not unsubscribe and subscribe every watched extension again. Well under the SUBSCRIBE expiry
-    // (sip/subscribe_expires, 600 s by default), so no refresh is due while it waits.
+    // (sip/subscribe_expires, 600 s by default), so no refresh is due while it waits. Only when a foreground service
+    // keeps the process running: otherwise Android cuts the app's network a few seconds after it leaves the
+    // foreground, the subscriptions are then dropped without an unsubscribe, so it pauses at once (PresencePausePolicy)
     private val directoryPresenceBackgroundGraceMs = 60_000L
     private var directoryPresencePauseGeneration = 0
 
@@ -1589,6 +1594,16 @@ class CoreContext
             }
 
             val generation = ++directoryPresencePauseGeneration
+            val processInfo = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(processInfo)
+            val pauseDelayMs = PresencePausePolicy.delayMs(processInfo.importance, directoryPresenceBackgroundGraceMs)
+            if (pauseDelayMs == 0L) {
+                Log.i(
+                    "$TAG App in the background (process importance ${processInfo.importance}, no foreground service), pausing directory presence now"
+                )
+                contactsManager.setDirectoryPresenceActive(false, immediate = true)
+                return@postOnCoreThread
+            }
             postOnCoreThreadDelayed({
                 if (generation == directoryPresencePauseGeneration) {
                     Log.i("$TAG App in the background for ${directoryPresenceBackgroundGraceMs / 1000} s, pausing directory presence")
@@ -1691,6 +1706,8 @@ class CoreContext
             it.params.identityAddress?.asStringUriOnly()
         }.joinToString("\n")
         core.config.sync()
+        // unregistered, the SDK would only stop refreshing them, then the restart drops them
+        contactsManager.endDirectoryPresenceBeforeReset("Unregistering before remote provisioning")
         for (account in registered) {
             Log.i("$TAG Unregistering [${account.params.identityAddress?.asStringUriOnly()}] before remote provisioning")
             val params = account.params.clone()

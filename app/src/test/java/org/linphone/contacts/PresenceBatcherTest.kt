@@ -30,6 +30,12 @@ class PresenceBatcherTest {
         val flag = BooleanArray(n)
         val live = BooleanArray(n)
         val dialog = BooleanArray(n)
+
+        // the server's side: a dialog stays open until an Expires 0 ends it (or it expires, not modelled)
+        val serverOpen = BooleanArray(n)
+
+        // dialogs the server still had open when a new SUBSCRIBE replaced them, or the SDK dropped them
+        var abandoned = 0
         var ready = true
         var subscribes = 0
         var unsubscribes = 0
@@ -49,6 +55,7 @@ class PresenceBatcherTest {
                     for (i in live.indices) {
                         if (live[i] || dialog[i]) {
                             live[i] = false
+                            serverOpen[i] = false
                             unsubscribes++
                             sent++
                         }
@@ -70,13 +77,17 @@ class PresenceBatcherTest {
             var sent = 0
             for (i in flag.indices) {
                 if (flag[i] && !live[i] && ready) {
+                    // the SDK releases the old dialog (if any) without ending it
+                    if (serverOpen[i]) abandoned++
                     live[i] = true
                     dialog[i] = true
+                    serverOpen[i] = true
                     subscribes++
                     subscribedTimes[i]++
                     sent++
                 } else if (!flag[i] && live[i]) {
                     live[i] = false
+                    serverOpen[i] = false
                     unsubscribes++
                     sent++
                 }
@@ -86,6 +97,8 @@ class PresenceBatcherTest {
 
         /** Network lost: the SDK drops every subscription without sending anything. */
         fun invalidate() {
+            for (i in live.indices) if (serverOpen[i] && dialog[i]) abandoned++
+            for (i in live.indices) if (dialog[i]) serverOpen[i] = false
             live.fill(false)
             dialog.fill(false)
         }
@@ -94,6 +107,7 @@ class PresenceBatcherTest {
             subscribes = 0
             unsubscribes = 0
             maxSentInOneGo = 0
+            abandoned = 0
             subscribedTimes.fill(0)
         }
     }
@@ -315,6 +329,66 @@ class PresenceBatcherTest {
         runAll()
         assertEquals(100, list.subscribes)
         assertEquals(10, list.maxSentInOneGo)
+        allLiveWithFlags(list, wanted)
+    }
+
+    @Test
+    fun immediateStopEndsEverySubscriptionAtOnce() {
+        val list = FakeList(100)
+        val wanted = (0 until 100).toList()
+        batcher.start(list, wanted, restart = false)
+        runAll()
+        list.resetCounts()
+        tasks.clear()
+        assertEquals(100, batcher.stop(list, wanted, immediate = true))
+        // nothing waits for a later step: the app may lose its network a few seconds after leaving the foreground
+        assertTrue(tasks.isEmpty())
+        assertFalse(batcher.isRunning)
+        assertEquals(100, list.unsubscribes)
+        assertEquals(0, list.serverOpen.count { it })
+        // network cut afterwards: nothing was left open to abandon
+        list.invalidate()
+        batcher.suspend(list, wanted)
+        assertEquals(0, list.abandoned)
+        // back in the foreground: a batch at a time again, without unsubscribing anything twice
+        list.resetCounts()
+        batcher.start(list, wanted, restart = true)
+        runAll()
+        assertEquals(100, list.subscribes)
+        assertEquals(0, list.unsubscribes)
+        assertEquals(0, list.abandoned)
+        assertEquals(10, list.maxSentInOneGo)
+        allLiveWithFlags(list, wanted)
+    }
+
+    @Test
+    fun immediateStopInTheMiddleOfAStartEndsWhatIsLive() {
+        val list = FakeList(100)
+        val wanted = (0 until 100).toList()
+        batcher.start(list, wanted, restart = false)
+        tasks.removeAt(0).invoke()
+        assertEquals(20, list.live.count { it })
+        tasks.clear()
+        batcher.stop(list, wanted, immediate = true)
+        assertEquals(20, list.unsubscribes)
+        assertEquals(0, list.live.count { it })
+        assertEquals(0, list.serverOpen.count { it })
+    }
+
+    @Test
+    fun networkLossLeavesNothingToEndOnReconnect() {
+        val list = FakeList(100)
+        val wanted = (0 until 100).toList()
+        batcher.start(list, wanted, restart = false)
+        runAll()
+        // the network goes: the SDK drops the dialogs at once (nothing can be sent); reconnected, only new ones go out
+        batcher.suspend(list, wanted)
+        list.invalidate()
+        list.resetCounts()
+        batcher.start(list, wanted, restart = true)
+        runAll()
+        assertEquals(0, list.unsubscribes)
+        assertEquals(100, list.subscribes)
         allLiveWithFlags(list, wanted)
     }
 }

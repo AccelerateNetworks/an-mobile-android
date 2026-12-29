@@ -1070,12 +1070,45 @@ class ContactsManager
         }
     }
 
+    /**
+     * [immediate]: unsubscribe everything at once instead of a few at a time. The UI is gone, so the core thread's
+     * time doesn't show, and the app may lose its network a few seconds after leaving the foreground.
+     */
     @WorkerThread
-    fun setDirectoryPresenceActive(active: Boolean) {
+    fun setDirectoryPresenceActive(active: Boolean, immediate: Boolean = false) {
         if (active) refreshPbxStatus()
         if (directoryPresenceActive == active) return
         directoryPresenceActive = active
-        applyPresenceSubscriptions(coreContext.core, if (active) "back in the foreground" else "in the background")
+        applyPresenceSubscriptions(
+            coreContext.core,
+            if (active) "back in the foreground" else "in the background",
+            immediate
+        )
+    }
+
+    /**
+     * Before the Core starts: directory presence runs only if the UI is in the foreground. A process started for a
+     * push has no UI, and its subscriptions would be left to expire on the server once Android cuts its network.
+     */
+    @WorkerThread
+    fun initDirectoryPresenceActive(inForeground: Boolean) {
+        if (directoryPresenceActive == inForeground) return
+        Log.i("$TAG Core starting with the UI in the ${if (inForeground) "foreground" else "background"}")
+        directoryPresenceActive = inForeground
+    }
+
+    /**
+     * The connection is about to be dropped on purpose (a change of default network resets the transports, or the
+     * accounts unregister before a provisioning restart): the SDK would then drop the directory subscriptions
+     * without an Expires 0 (or only stop refreshing them), and the server would keep each one, sending its NOTIFYs to
+     * a dialog nobody knows, until it expires. Ends them now, at once, while the connection still works. They start
+     * again a few at a time when registered again.
+     */
+    @WorkerThread
+    fun endDirectoryPresenceBeforeReset(reason: String) {
+        val list = directoryWatchedList ?: return
+        val sent = directoryPresence.stop(presenceTarget(list), directoryWatched, immediate = true)
+        if (sent > 0) Log.i("$TAG $reason: ended [$sent] directory presence subscription(s) first")
     }
 
     /**
@@ -1085,7 +1118,7 @@ class ContactsManager
      * happens.
      */
     @WorkerThread
-    fun applyPresenceSubscriptions(core: Core, reason: String) {
+    fun applyPresenceSubscriptions(core: Core, reason: String, immediate: Boolean = false) {
         val wanted = presenceWanted
         for (list in core.friendsLists) {
             if (list == directoryWatchedList) {
@@ -1093,9 +1126,11 @@ class ContactsManager
                 val queued = if (wanted) {
                     directoryPresence.start(target, directoryWatched, restart = false)
                 } else {
-                    directoryPresence.stop(target, directoryWatched)
+                    directoryPresence.stop(target, directoryWatched, immediate)
                 }
-                Log.i("$TAG Directory presence ${if (wanted) "on" else "off"} ($reason), [$queued] a few at a time")
+                Log.i(
+                    "$TAG Directory presence ${if (wanted) "on" else "off"} ($reason), [$queued] ${if (immediate && !wanted) "at once" else "a few at a time"}"
+                )
                 continue
             }
             // a directory list whose friends are not known yet is turned on by enableDirectoryPresenceSubscriptions

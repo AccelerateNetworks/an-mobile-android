@@ -110,11 +110,14 @@ class PresenceBatcher<T>(
     }
 
     /**
-     * Unsubscribes the live friends of [ordered] a batch at a time. Their flags stay held, so list updates send nothing
-     * for them until the next [start]. The list itself stays on: turning it off would make the SDK send every
-     * unsubscribe once more (it unsubscribes each friend's old dialog again).
+     * Unsubscribes the live friends of [ordered] a batch at a time, or all at once when [immediate] (the app is leaving
+     * the foreground and its network may be cut a few seconds later, or the connection is about to be reset: either
+     * way the SDK then drops the dialogs without an Expires 0, and the server keeps them until they expire). Their
+     * flags stay held, so list updates send nothing for them until the next [start]. The list itself stays on:
+     * turning it off would make the SDK send every unsubscribe once more (it unsubscribes each friend's old dialog
+     * again).
      */
-    fun stop(list: Target<T>, ordered: List<T>): Int {
+    fun stop(list: Target<T>, ordered: List<T>, immediate: Boolean = false): Int {
         val knownDead = HashSet(held)
         stopRun()
         for (item in ordered) {
@@ -130,7 +133,7 @@ class PresenceBatcher<T>(
         if (queue.isEmpty()) return 0
         target = list
         stopping = true
-        step(++generation)
+        step(++generation, if (immediate) Int.MAX_VALUE else batch)
         return count
     }
 
@@ -164,12 +167,12 @@ class PresenceBatcher<T>(
         target = null
     }
 
-    private fun step(gen: Int) {
+    private fun step(gen: Int, limit: Int = batch) {
         if (gen != generation) return
         val list = target ?: return
         if (stopping) {
             var n = 0
-            while (n < batch && queue.isNotEmpty()) {
+            while (n < limit && queue.isNotEmpty()) {
                 val item = queue.removeFirst().first
                 list.setSubscribed(item, false)
                 held.add(item)

@@ -231,6 +231,9 @@ class NetworkReachabilityMonitor(
         if (reachable) {
             if (reportedReachable == true && reportedNetwork != null && reportedNetwork != network) {
                 Log.i("$TAG Default network changed from [$reportedNetwork] to [$network], resetting transports")
+                // the reset makes the SDK drop the presence dialogs without an Expires 0: end them first, while the
+                // old connection may still carry it
+                coreContext.contactsManager.endDirectoryPresenceBeforeReset("Default network changed")
                 tell(false)
             }
             if (reportedReachable != true) tell(true)

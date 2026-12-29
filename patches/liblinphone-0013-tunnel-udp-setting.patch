@@ -1,0 +1,37 @@
+From 5f3f83a9eb537795bea83df9a4d796e5e5971b20 Mon Sep 17 00:00:00 2001
+From: Dan Ryan <dan@acceleratenetworks.com>
+Date: Mon, 28 Dec 2026 23:26:59 -0800
+Subject: [PATCH] 0013: [tunnel] an_udp=auto|off sets the tunnel's UDP leg mode
+
+Read with the multipath mode, at core link and at each call start. Only an explicit value is applied, so a device without the key keeps the library default (auto).
+---
+ coreapi/TunnelManager.cc | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/coreapi/TunnelManager.cc b/coreapi/TunnelManager.cc
+index ff9c121..d49ede3 100644
+--- a/coreapi/TunnelManager.cc
++++ b/coreapi/TunnelManager.cc
+@@ -918,6 +918,19 @@ void TunnelManager::applyReachable(bool reachable) {
+ 
+ void TunnelManager::applyMultipathMode() {
+ 	if (!mCore) return;
++#if defined(AN_TUNNEL_HAVE_MULTIPATH) && defined(ANT_TUNNEL_HAVE_UDP)
++	/* [tunnel] an_udp=auto|off: UDP legs during calls (library default auto). Only an explicit value is applied,
++	 * so a device without the key keeps the library's own default. */
++	if (linphone_config_has_entry(linphone_core_get_config(mCore), "tunnel", "an_udp")) {
++		const char *u = linphone_config_get_string(linphone_core_get_config(mCore), "tunnel", "an_udp", "auto");
++		int umode = (u && (strcasecmp(u, "off") == 0 || strcmp(u, "0") == 0)) ? ANT_UDP_OFF : ANT_UDP_AUTO;
++		if (umode != ant_udp_get_mode()) {
++			ms_message("TunnelManager: UDP legs %s ([tunnel] an_udp=%s)", umode == ANT_UDP_OFF ? "off" : "auto",
++			           u ? u : "");
++			ant_udp_set_mode(umode);
++		}
++	}
++#endif
+ 	const char *v = linphone_config_get_string(linphone_core_get_config(mCore), "tunnel", "an_multipath", "off");
+ 	int mode = 0;
+ 	if (v && (strcasecmp(v, "standby") == 0 || strcmp(v, "1") == 0)) mode = 1;
+-- 
+2.55.0
+

@@ -74,6 +74,10 @@ class DrawerMenuViewModel
         MutableLiveData()
     }
 
+    val openVoicemailListEvent: MutableLiveData<Event<Boolean>> by lazy {
+        MutableLiveData()
+    }
+
     val defaultAccountChangedEvent: MutableLiveData<Event<String>> by lazy {
         MutableLiveData()
     }
@@ -214,10 +218,21 @@ class DrawerMenuViewModel
 
         val list = arrayListOf<AccountModel>()
         for (account in coreContext.core.accountList) {
-            val model = AccountModel(account) { model ->
-                // onClicked
-                openAccountProfileEvent.postValue(Event(model))
-            }
+            val model = AccountModel(
+                account,
+                onMenuClicked = { model ->
+                    openAccountProfileEvent.postValue(Event(model))
+                },
+                onVoicemailClicked = { model ->
+                    // The Voicemail screen lists the default account's mailbox
+                    if (hideVoicemail.value == false && model.isDefault.value == true) {
+                        openVoicemailListEvent.value = Event(true)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            )
             list.add(model)
 
             if (account == coreContext.core.defaultAccount) {

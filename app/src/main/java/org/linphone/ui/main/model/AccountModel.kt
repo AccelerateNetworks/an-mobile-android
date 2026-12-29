@@ -46,7 +46,8 @@ class AccountModel
     @WorkerThread
     constructor(
     val account: Account,
-    private val onMenuClicked: ((model: AccountModel) -> Unit)? = null
+    private val onMenuClicked: ((model: AccountModel) -> Unit)? = null,
+    private val onVoicemailClicked: ((model: AccountModel) -> Boolean)? = null
 ) : AbstractAvatarModel() {
     companion object {
         private const val TAG = "[Account Model]"
@@ -163,6 +164,13 @@ class AccountModel
         coreContext.postOnCoreThread { core ->
             core.refreshRegisters()
         }
+    }
+
+    /** The voicemail count and icon: the Voicemail screen where the drawer opens it, else a call to voicemail. */
+    @UiThread
+    fun voicemailClicked() {
+        if (onVoicemailClicked?.invoke(this) == true) return
+        callVoicemailUri()
     }
 
     @UiThread

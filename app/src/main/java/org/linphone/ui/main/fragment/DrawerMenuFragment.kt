@@ -137,6 +137,14 @@ class DrawerMenuFragment : GenericMainFragment() {
             }
         }
 
+        viewModel.openVoicemailListEvent.observe(viewLifecycleOwner) {
+            it.consume {
+                val navController = (requireActivity() as MainActivity).findNavController()
+                navController.navigate(R.id.action_global_voicemailListFragment)
+                (requireActivity() as MainActivity).closeDrawerMenu()
+            }
+        }
+
         viewModel.defaultAccountChangedEvent.observe(viewLifecycleOwner) {
             it.consume { identity ->
                 Log.w(

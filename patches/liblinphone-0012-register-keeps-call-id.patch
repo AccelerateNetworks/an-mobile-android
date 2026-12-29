@@ -1,0 +1,243 @@
+From 7e911e31e8bc384c6e5c3905684ea2b35c4d7b77 Mon Sep 17 00:00:00 2001
+From: Dan Ryan <dan@acceleratenetworks.com>
+Date: Mon, 28 Dec 2026 21:17:45 -0800
+Subject: [PATCH] 0012: an account keeps one REGISTER Call-ID, so a REGISTER
+ through a new path replaces the old registration
+
+---
+ coreapi/TunnelManager.cc | 15 ++++++-
+ src/account/account.cpp  | 86 +++++++++++++++++++++++++++++++++++++++-
+ src/sal/register-op.cpp  | 24 +++++++++++
+ src/sal/register-op.h    |  9 +++++
+ 4 files changed, 131 insertions(+), 3 deletions(-)
+
+diff --git a/coreapi/TunnelManager.cc b/coreapi/TunnelManager.cc
+index 29064c5..ff9c121 100644
+--- a/coreapi/TunnelManager.cc
++++ b/coreapi/TunnelManager.cc
+@@ -473,6 +473,11 @@ void TunnelManager::doRegistration() {
+ 	}
+ }
+ 
++/* an: see account.cpp (one REGISTER Call-ID per account) */
++static bool anKeepRegisterCallId(LinphoneCore *lc) {
++	return lc && linphone_config_get_int(linphone_core_get_config(lc), "sip", "an_keep_register_call_id", 1) != 0;
++}
++
+ void TunnelManager::doUnregistration() {
+ 	LinphoneAccount *account = linphone_core_get_default_account(mCore);
+ 	if (account) {
+@@ -486,7 +491,10 @@ void TunnelManager::tunnelizeLiblinphone() {
+ 	                is to be used*/
+ 	linphone_core_set_rtp_transport_factories(mCore, &mTransportFactories);
+ 	if (mTunnelizeSipPackets) {
+-		doUnregistration();
++		/* an: the account keeps its REGISTER Call-ID, so the REGISTER through the new path replaces the registration
++		 * made through the old one. An un-REGISTER here would mostly be lost (the transports are reset right after)
++		 * and, arriving late, could remove the new registration. */
++		if (!anKeepRegisterCallId(mCore)) doUnregistration();
+ 		_linphone_core_apply_transports(mCore);
+ 		doRegistration();
+ 	}
+@@ -497,7 +505,10 @@ void TunnelManager::untunnelizeLiblinphone() {
+ 	mState = Off;
+ 	linphone_core_set_rtp_transport_factories(mCore, NULL);
+ 	if (mTunnelizeSipPackets) {
+-		doUnregistration();
++		/* an: the account keeps its REGISTER Call-ID, so the REGISTER through the new path replaces the registration
++		 * made through the old one. An un-REGISTER here would mostly be lost (the transports are reset right after)
++		 * and, arriving late, could remove the new registration. */
++		if (!anKeepRegisterCallId(mCore)) doUnregistration();
+ 		_linphone_core_apply_transports(mCore);
+ 		doRegistration();
+ 	}
+diff --git a/src/account/account.cpp b/src/account/account.cpp
+index f25ae2c..aa64b05 100644
+--- a/src/account/account.cpp
++++ b/src/account/account.cpp
+@@ -59,6 +59,78 @@ using namespace std;
+ 
+ LINPHONE_BEGIN_NAMESPACE
+ 
++/*
++ * an (Accelerate Networks): one REGISTER Call-ID per account for the life of the install.
++ *
++ * The SDK starts a new SalRegisterOp, so a new Call-ID, every time it registers again from scratch: core start,
++ * network back up, transport reset, tunnel switch. A PBX that keeps one registration per Call-ID and updates it in
++ * place only when the whole Contact (proxy path included) is unchanged then keeps a second row whenever the path
++ * changed in between (tunnel vs direct), because the old row never gets its Expires 0: the app stops without
++ * unregistering when push is on, and a tunnel switch tears the transport down right after the un-REGISTER. That row
++ * stays up to the registration expiry and doubles every text and call fork to this phone.
++ *
++ * Keeping the Call-ID makes every REGISTER of this account replace the previous registration wherever it came from.
++ * The CSeq keeps growing across ops and restarts. Whenever this install sends an Expires 0 for the Call-ID, it is
++ * forgotten, so a late un-REGISTER can never remove a newer registration. Stored in the config file (never backed
++ * up to another phone), keyed by identity. Kill switch: [sip] an_keep_register_call_id=0.
++ */
++static constexpr const char *AN_REGISTER_CALL_ID_SECTION = "an_register_call_id";
++
++static bool anKeepRegisterCallId(LinphoneCore *lc) {
++	return lc && linphone_config_get_int(linphone_core_get_config(lc), "sip", "an_keep_register_call_id", 1) != 0;
++}
++
++static std::string anRegisterCallIdKey(const std::shared_ptr<AccountParams> &params) {
++	if (!params || !params->getIdentityAddress()) return std::string();
++	std::string key = params->getIdentityAddress()->asStringUriOnly();
++	for (auto &c : key) {
++		if (!isalnum((unsigned char)c) && c != '.' && c != '-' && c != '_' && c != '@') c = '_';
++	}
++	return key;
++}
++
++static std::string anKeptRegisterCallId(LinphoneCore *lc, const std::shared_ptr<AccountParams> &params) {
++	if (!anKeepRegisterCallId(lc)) return std::string();
++	const std::string key = anRegisterCallIdKey(params);
++	if (key.empty()) return std::string();
++	const char *v = linphone_config_get_string(linphone_core_get_config(lc), AN_REGISTER_CALL_ID_SECTION, key.c_str(),
++	                                           nullptr);
++	return v ? std::string(v) : std::string();
++}
++
++static void anStoreRegisterCallId(LinphoneCore *lc, const std::shared_ptr<AccountParams> &params, const std::string &callId) {
++	if (!anKeepRegisterCallId(lc) || callId.empty()) return;
++	LpConfig *config = linphone_core_get_config(lc);
++	if (linphone_config_is_readonly(config)) return;
++	const std::string key = anRegisterCallIdKey(params);
++	if (key.empty()) return;
++	const char *v = linphone_config_get_string(config, AN_REGISTER_CALL_ID_SECTION, key.c_str(), nullptr);
++	if (v && callId == v) return;
++	linphone_config_set_string(config, AN_REGISTER_CALL_ID_SECTION, key.c_str(), callId.c_str());
++	linphone_config_sync(config); /* once per Call-ID: a restart before the next save would start a new one */
++}
++
++static void anForgetRegisterCallId(LinphoneCore *lc, const std::shared_ptr<AccountParams> &params) {
++	if (!lc) return;
++	LpConfig *config = linphone_core_get_config(lc);
++	if (linphone_config_is_readonly(config)) return;
++	const std::string key = anRegisterCallIdKey(params);
++	if (key.empty() || !linphone_config_has_entry(config, AN_REGISTER_CALL_ID_SECTION, key.c_str())) return;
++	linphone_config_clean_entry(config, AN_REGISTER_CALL_ID_SECTION, key.c_str());
++	linphone_config_sync(config);
++}
++
++/* First CSeq of a new op that reuses the Call-ID: above the previous op's, and above anything sent before a restart
++ * (seconds since 2026-01-01 grow faster than a phone sends REGISTERs; below 2^31 until 2094). */
++static unsigned int anRegisterFirstCSeq(unsigned int previous) {
++	long long t = (long long)time(nullptr) - 1767225600LL;
++	if (t < 20) t = 20;
++	if (t > 0x7ff00000LL) t = 0x7ff00000LL;
++	unsigned int first = (unsigned int)t;
++	if (previous >= first && previous < 0x7ff00000U) first = previous + 1;
++	return first;
++}
++
+ #ifdef HAVE_XERCESC
+ using namespace Xsd::XconCcmp;
+ using namespace Xsd::XconConferenceInfo;
+@@ -803,6 +875,7 @@ void Account::registerAccount() {
+ 		}
+ 		lInfo() << *this << " about to register (LinphoneCore version: " << linphone_core_get_version() << ")";
+ 
++		unsigned int anPreviousCSeq = mOp ? mOp->anLastCSeq() : 0;
+ 		if (mOp) mOp->release();
+ 		mOp = new SalRegisterOp(getCCore()->sal.get());
+ 
+@@ -815,8 +888,14 @@ void Account::registerAccount() {
+ 		mOp->setUserPointer(this->toC());
+ 
+ 		auto otherContacts = getOtherContacts();
++		const std::string anCallId = anKeptRegisterCallId(getCCore(), mParams);
++		const unsigned int anFirstCSeq = anCallId.empty() ? 0 : anRegisterFirstCSeq(anPreviousCSeq);
++		if (!anCallId.empty()) {
++			lInfo() << *this << " registers again with its Call-ID [" << anCallId << "] from CSeq " << anFirstCSeq;
++		}
+ 		if (mOp->sendRegister(mParams->mProxyAddress->getImpl(), mParams->mIdentityAddress->getImpl(),
+-		                      mParams->mExpires, otherContacts) == 0) {
++		                      mParams->mExpires, otherContacts, anCallId, anFirstCSeq) == 0) {
++			anStoreRegisterCallId(getCCore(), mParams, mOp->getCallId());
+ 			if (mPendingContactAddress) {
+ 				mPendingContactAddress = nullptr;
+ 			}
+@@ -857,6 +936,8 @@ void Account::unregister() {
+ 			unsubscribeFromChatRooms();
+ 			unsubscribeFromMessageWaitingIndication();
+ 			lInfo() << *this << " unregistering.";
++			/* an: never reuse a Call-ID after its Expires 0, which may still be on its way */
++			anForgetRegisterCallId(getCCore(), mParams);
+ 			mOp->unregister();
+ 			mIsUnregistering = true;
+ 		}
+@@ -1295,6 +1376,9 @@ int Account::done() {
+ 	/*check if server address has changed*/
+ 	LinphoneAccountAddressComparisonResult res = isServerConfigChanged(mOldParams, mParams);
+ 	if (res != LinphoneAccountAddressEqual) {
++		/* an: a change of server or identity (not the first apply, where there are no old params) starts with a new
++		 * Call-ID */
++		if (res == LinphoneAccountAddressDifferent && mOldParams) anForgetRegisterCallId(getCCore(), mOldParams);
+ 		/* server config has changed, need to unregister from previous first*/
+ 		if (mOp) {
+ 			if (res == LinphoneAccountAddressDifferent) {
+diff --git a/src/sal/register-op.cpp b/src/sal/register-op.cpp
+index b03f835..3c29736 100644
+--- a/src/sal/register-op.cpp
++++ b/src/sal/register-op.cpp
+@@ -30,6 +30,25 @@ int SalRegisterOp::sendRegister(const SalAddress *proxy,
+                                 const SalAddress *from,
+                                 int expires,
+                                 const std::list<SalAddress *> &customContacts) {
++	return sendRegister(proxy, from, expires, customContacts, std::string(), 0);
++}
++
++unsigned int SalRegisterOp::anLastCSeq() const {
++	if (!mRefresher) return 0;
++	auto transaction = belle_sip_refresher_get_transaction(mRefresher);
++	if (!transaction) return 0;
++	auto request = belle_sip_transaction_get_request(BELLE_SIP_TRANSACTION(transaction));
++	if (!request) return 0;
++	auto cseq = belle_sip_message_get_header_by_type(BELLE_SIP_MESSAGE(request), belle_sip_header_cseq_t);
++	return cseq ? belle_sip_header_cseq_get_seq_number(cseq) : 0;
++}
++
++int SalRegisterOp::sendRegister(const SalAddress *proxy,
++                                const SalAddress *from,
++                                int expires,
++                                const std::list<SalAddress *> &customContacts,
++                                const std::string &anCallId,
++                                unsigned int anFirstCSeq) {
+ 	if (mRefresher) {
+ 		belle_sip_refresher_stop(mRefresher);
+ 		belle_sip_object_unref(mRefresher);
+@@ -39,8 +58,13 @@ int SalRegisterOp::sendRegister(const SalAddress *proxy,
+ 	setFromAddress(from);
+ 	setToAddress(from);
+ 	setRouteAddress(proxy);
++	if (!anCallId.empty()) mCallId = anCallId;
+ 	auto request = buildRequest("REGISTER");
+ 	if (request == nullptr) return -1;
++	if (anFirstCSeq > 0) {
++		auto cseq = belle_sip_message_get_header_by_type(BELLE_SIP_MESSAGE(request), belle_sip_header_cseq_t);
++		if (cseq) belle_sip_header_cseq_set_seq_number(cseq, anFirstCSeq);
++	}
+ 	auto requestUri = belle_sip_request_get_uri(request);
+ 	belle_sip_uri_set_user(requestUri, nullptr); // Remove userinfo if there is any
+ 	if (mRoot->mUseDates) {
+diff --git a/src/sal/register-op.h b/src/sal/register-op.h
+index beb8907..a985baf 100644
+--- a/src/sal/register-op.h
++++ b/src/sal/register-op.h
+@@ -37,6 +37,15 @@ public:
+ 	                 const SalAddress *from,
+ 	                 int expires,
+ 	                 const std::list<SalAddress *> &customContacts);
++	// an: same, reusing a Call-ID kept by the account (empty: a new one) from the given CSeq (0: the default)
++	int sendRegister(const SalAddress *proxy,
++	                 const SalAddress *from,
++	                 int expires,
++	                 const std::list<SalAddress *> &customContacts,
++	                 const std::string &anCallId,
++	                 unsigned int anFirstCSeq);
++	// an: CSeq of the last REGISTER sent by this op, 0 when none
++	unsigned int anLastCSeq() const;
+ 	int refreshRegister(int expires) {
+ 		return mRefresher ? belle_sip_refresher_refresh(mRefresher, expires) : -1;
+ 	}

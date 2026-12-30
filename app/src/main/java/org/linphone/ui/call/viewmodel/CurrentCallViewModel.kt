@@ -75,6 +75,7 @@ import org.linphone.utils.AudioUtils
 import org.linphone.utils.ChatRoomCreationGuard
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.OutgoingAudioRoutePolicy
 
 class CurrentCallViewModel
     @UiThread
@@ -108,6 +109,10 @@ class CurrentCallViewModel
     val isOutgoingRinging = MutableLiveData<Boolean>()
 
     val isOutgoingEarlyMedia = MutableLiveData<Boolean>()
+
+    // Speaker/earpiece/headset button on the outgoing call screen: usable before the answer,
+    // including while the far end plays early media (183 with SDP)
+    val canChangeOutgoingAudioOutput = MutableLiveData<Boolean>()
 
     val isRecordingEnabled = MutableLiveData<Boolean>()
 
@@ -488,6 +493,7 @@ class CurrentCallViewModel
             isOutgoingRinging.postValue(call.state == Call.State.OutgoingRinging)
             isIncomingEarlyMedia.postValue(call.state == Call.State.IncomingEarlyMedia)
             isOutgoingEarlyMedia.postValue(call.state == Call.State.OutgoingEarlyMedia)
+            canChangeOutgoingAudioOutput.postValue(OutgoingAudioRoutePolicy.canChangeOutputDevice(call.state))
 
             if (::currentCall.isInitialized) {
                 if (call != currentCall) {
@@ -791,6 +797,7 @@ class CurrentCallViewModel
                     coreContext.postOnCoreThread {
                         Log.i("$TAG Selected audio device with ID [${device.id}]")
                         if (::currentCall.isInitialized) {
+                            OutgoingAudioRoutePolicy.rememberChoice(currentCall.callLog.callId, device.type)
                             when (device.type) {
                                 AudioDevice.Type.Headset, AudioDevice.Type.Headphones -> AudioUtils.routeAudioToHeadset(
                                     currentCall
@@ -822,6 +829,10 @@ class CurrentCallViewModel
             } else {
                 Log.i(
                     "$TAG Found less than two devices, simply switching between earpiece & speaker"
+                )
+                OutgoingAudioRoutePolicy.rememberChoice(
+                    currentCall.callLog.callId,
+                    if (routeAudioToSpeaker) AudioDevice.Type.Speaker else AudioDevice.Type.Earpiece
                 )
                 if (routeAudioToSpeaker) {
                     AudioUtils.routeAudioToSpeaker(currentCall)
@@ -1298,10 +1309,17 @@ class CurrentCallViewModel
         }
 
         val audioDevice = call.outputAudioDevice
-        updateOutputAudioDevice(audioDevice)
+        val userChoice = OutgoingAudioRoutePolicy.choice(call.callLog.callId)
+        if (audioDevice == null && userChoice != null) {
+            // No audio stream yet (outgoing call before early media): show the device the user picked
+            updateOutputAudioDeviceType(userChoice)
+        } else {
+            updateOutputAudioDevice(audioDevice)
+        }
 
         isOutgoing.postValue(call.dir == Call.Dir.Outgoing)
         isOutgoingRinging.postValue(state == Call.State.OutgoingRinging)
+        canChangeOutgoingAudioOutput.postValue(OutgoingAudioRoutePolicy.canChangeOutputDevice(state))
         isIncomingEarlyMedia.postValue(state == Call.State.IncomingEarlyMedia)
         isOutgoingEarlyMedia.postValue(state == Call.State.OutgoingEarlyMedia)
 
@@ -1417,15 +1435,20 @@ class CurrentCallViewModel
     @WorkerThread
     private fun updateOutputAudioDevice(audioDevice: AudioDevice?) {
         Log.i("$TAG Output audio device updated to [${audioDevice?.deviceName} (${audioDevice?.type})]")
-        isSpeakerEnabled.postValue(audioDevice?.type == AudioDevice.Type.Speaker)
-        isHeadsetEnabled.postValue(
-            audioDevice?.type == AudioDevice.Type.Headphones || audioDevice?.type == AudioDevice.Type.Headset
-        )
-        isHearingAidEnabled.postValue(audioDevice?.type == AudioDevice.Type.HearingAid)
-        isBluetoothEnabled.postValue(audioDevice?.type == AudioDevice.Type.Bluetooth)
-        isHdmiEnabled.postValue(audioDevice?.type == AudioDevice.Type.Hdmi)
+        updateOutputAudioDeviceType(audioDevice?.type)
+    }
 
-        updateProximitySensor()
+    @WorkerThread
+    private fun updateOutputAudioDeviceType(type: AudioDevice.Type?) {
+        isSpeakerEnabled.postValue(type == AudioDevice.Type.Speaker)
+        isHeadsetEnabled.postValue(
+            type == AudioDevice.Type.Headphones || type == AudioDevice.Type.Headset
+        )
+        isHearingAidEnabled.postValue(type == AudioDevice.Type.HearingAid)
+        isBluetoothEnabled.postValue(type == AudioDevice.Type.Bluetooth)
+        isHdmiEnabled.postValue(type == AudioDevice.Type.Hdmi)
+
+        updateProximitySensor(type)
     }
 
     @WorkerThread
@@ -1666,7 +1689,7 @@ class CurrentCallViewModel
     }
 
     @WorkerThread
-    fun updateProximitySensor() {
+    fun updateProximitySensor(knownOutputType: AudioDevice.Type? = null) {
         if (::currentCall.isInitialized) {
             val callState = currentCall.state
             Log.i("$TAG Call is in state [$callState], enabling/disabling proximity sensor if needed")
@@ -1676,12 +1699,15 @@ class CurrentCallViewModel
                 proximitySensorEnabled.postValue(false)
             } else if (LinphoneUtils.isCallOutgoing(callState)) {
                 val videoEnabled = currentCall.params.isVideoEnabled
-                if (videoEnabled) {
-                    Log.i("$TAG Call is outgoing and video is enabled, disabling proximity sensor")
-                } else {
-                    Log.i("$TAG Call is outgoing and video is disabled, enabling proximity sensor")
-                }
-                proximitySensorEnabled.postValue(!videoEnabled)
+                // Before the early-media stream exists the call reports no device: use the user's pick
+                val outputType = knownOutputType
+                    ?: currentCall.outputAudioDevice?.type
+                    ?: OutgoingAudioRoutePolicy.choice(currentCall.callLog.callId)
+                val enabled = OutgoingAudioRoutePolicy.proximitySensorWhileOutgoing(videoEnabled, outputType)
+                Log.i(
+                    "$TAG Call is outgoing (video [$videoEnabled], audio device [$outputType]), ${if (enabled) "enabling" else "disabling"} proximity sensor"
+                )
+                proximitySensorEnabled.postValue(enabled)
             } else {
                 if (isSendingVideo.value == true || isReceivingVideo.value == true) {
                     Log.i("$TAG Video is being sent and/or received, disabling proximity sensor")

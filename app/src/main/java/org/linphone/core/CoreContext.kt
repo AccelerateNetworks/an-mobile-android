@@ -66,6 +66,7 @@ import org.linphone.utils.ConfigChanges
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.OutgoingAudioRoutePolicy
 import org.linphone.utils.ProvisioningUrl
 import org.linphone.utils.PushTokenRedactor
 
@@ -488,6 +489,7 @@ class CoreContext
             tunnelMultipath.onCallStateChanged(core)
             callAssist.onCallStateChanged(call, currentState)
             if (currentState == Call.State.Released) {
+                OutgoingAudioRoutePolicy.forget(call.callLog.callId)
                 autoLogUploader.onCallReleased(core)
                 if (core.callsNb == 0) networkMonitor?.onLastCallEnded()
             }
@@ -540,7 +542,13 @@ class CoreContext
                     }
                 }
                 Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> {
-                    if (corePreferences.routeAudioToBluetoothWhenPossible) {
+                    val userChoice = OutgoingAudioRoutePolicy.choice(call.callLog.callId)
+                    if (userChoice != null && OutgoingAudioRoutePolicy.shouldReapplyChoice(currentState, userChoice)) {
+                        // The local ringback (180 without SDP) only follows a device set while
+                        // ringing; early media already uses the device kept by the call
+                        Log.i("$TAG User picked [$userChoice] audio before the answer, keeping it in [$currentState]")
+                        AudioUtils.routeAudioToType(call, userChoice)
+                    } else if (corePreferences.routeAudioToBluetoothWhenPossible) {
                         Log.i("$TAG Trying to route audio to either bluetooth, hearing aid, headphones or headset if available")
                         AudioUtils.routeAudioToAnyConnectedAudioDeviceOtherThanEarpieceAndSpeaker(call)
                     }
@@ -563,9 +571,12 @@ class CoreContext
                         }
                     }
 
-                    if (corePreferences.routeAudioToBluetoothWhenPossible) {
+                    val userChoice = OutgoingAudioRoutePolicy.choice(call.callLog.callId)
+                    if (OutgoingAudioRoutePolicy.shouldAutoRoute(corePreferences.routeAudioToBluetoothWhenPossible, userChoice)) {
                         Log.i("$TAG Call is connected, trying to route audio to either bluetooth, hearing aid, headphones or headset if available")
                         AudioUtils.routeAudioToAnyConnectedAudioDeviceOtherThanEarpieceAndSpeaker(call)
+                    } else if (userChoice != null) {
+                        Log.i("$TAG Call is connected, keeping the [$userChoice] audio the user picked before the answer")
                     }
                 }
                 Call.State.StreamsRunning -> {

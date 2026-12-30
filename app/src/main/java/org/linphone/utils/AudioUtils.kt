@@ -87,6 +87,19 @@ class AudioUtils {
             routeAudioTo(call, arrayListOf(AudioDevice.Type.Hdmi))
         }
 
+        /** Routes call audio to the device type the user picked (see [OutgoingAudioRoutePolicy]). */
+        @WorkerThread
+        fun routeAudioToType(call: Call, type: AudioDevice.Type) {
+            when (type) {
+                AudioDevice.Type.Headset, AudioDevice.Type.Headphones -> routeAudioToHeadset(call)
+                AudioDevice.Type.Bluetooth -> routeAudioToBluetooth(call)
+                AudioDevice.Type.HearingAid -> routeAudioToHearingAid(call)
+                AudioDevice.Type.Speaker -> routeAudioToSpeaker(call)
+                AudioDevice.Type.Hdmi -> routeAudioToHdmi(call)
+                else -> routeAudioToEarpiece(call)
+            }
+        }
+
         @WorkerThread
         private fun routeAudioTo(
             call: Call?,

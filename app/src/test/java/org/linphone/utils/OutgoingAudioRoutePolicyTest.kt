@@ -92,10 +92,20 @@ class OutgoingAudioRoutePolicyTest {
     }
 
     @Test
-    fun `calls without a Call-ID are not remembered`() {
+    fun `a pick made before the call has a Call-ID moves to that call`() {
+        // OutgoingInit: the SDK sets the Call-ID only at OutgoingProgress
         OutgoingAudioRoutePolicy.rememberChoice(null, AudioDevice.Type.Speaker)
+        assertEquals(AudioDevice.Type.Speaker, OutgoingAudioRoutePolicy.choice(""))
+        assertEquals(AudioDevice.Type.Speaker, OutgoingAudioRoutePolicy.choice("call-a"))
+        // adopted once: another call does not inherit it
+        assertNull(OutgoingAudioRoutePolicy.choice("call-b"))
+        assertEquals(AudioDevice.Type.Speaker, OutgoingAudioRoutePolicy.choice("call-a"))
+    }
+
+    @Test
+    fun `a pending pick is dropped when the call ends`() {
         OutgoingAudioRoutePolicy.rememberChoice("", AudioDevice.Type.Speaker)
-        assertNull(OutgoingAudioRoutePolicy.choice(null))
-        assertNull(OutgoingAudioRoutePolicy.choice(""))
+        OutgoingAudioRoutePolicy.forget("")
+        assertNull(OutgoingAudioRoutePolicy.choice("call-a"))
     }
 }

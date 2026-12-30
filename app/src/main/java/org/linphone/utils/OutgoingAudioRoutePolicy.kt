@@ -69,22 +69,36 @@ object OutgoingAudioRoutePolicy {
 
     private val choices = ConcurrentHashMap<String, AudioDevice.Type>()
 
+    // A pick made in OutgoingInit, before the SDK gave the call its Call-ID (set at OutgoingProgress).
+    // The first lookup with a Call-ID adopts it.
+    @Volatile
+    private var pendingChoice: AudioDevice.Type? = null
+
     /** Key of a call in [choices]; empty when the call has no Call-ID yet. */
     fun key(callId: String?): String = callId.orEmpty()
 
     fun rememberChoice(callId: String?, type: AudioDevice.Type) {
         val k = key(callId)
-        if (k.isEmpty()) return
+        if (k.isEmpty()) {
+            pendingChoice = type
+            return
+        }
+        pendingChoice = null
         choices[k] = type
     }
 
     fun choice(callId: String?): AudioDevice.Type? {
         val k = key(callId)
-        if (k.isEmpty()) return null
-        return choices[k]
+        if (k.isEmpty()) return pendingChoice
+        choices[k]?.let { return it }
+        val pending = pendingChoice ?: return null
+        pendingChoice = null
+        choices[k] = pending
+        return pending
     }
 
     fun forget(callId: String?) {
+        pendingChoice = null
         val k = key(callId)
         if (k.isEmpty()) return
         choices.remove(k)
@@ -93,5 +107,6 @@ object OutgoingAudioRoutePolicy {
     /** For tests. */
     fun clear() {
         choices.clear()
+        pendingChoice = null
     }
 }

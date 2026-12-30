@@ -43,6 +43,12 @@ class CallsViewModel
 
     val calls = MutableLiveData<ArrayList<CallModel>>()
 
+    // The core thread's own copy of the list: calls.value is set on the main thread at an
+    // unknown time after postValue, so reading it here could add the same call twice.
+    private val callModels = arrayListOf<CallModel>()
+
+    private val otherCallModels = arrayListOf<CallModel>()
+
     val callsExceptCurrentOne = MutableLiveData<ArrayList<CallModel>>()
 
     val callsCount = MutableLiveData<Int>()
@@ -82,7 +88,7 @@ class CallsViewModel
             Log.i("$TAG Call [${call.remoteAddress.asStringUriOnly()}] state changed [$state]")
 
             // Update calls list if needed
-            val found = calls.value.orEmpty().find {
+            val found = callModels.find {
                 it.call == call
             }
             // A call declined while its IncomingReceived is being dispatched (Do not disturb)
@@ -99,25 +105,16 @@ class CallsViewModel
                     Log.i(
                         "$TAG Found a call [${call.remoteAddress.asStringUriOnly()}] not yet in calls list, let's add it"
                     )
-                    val list = arrayListOf<CallModel>()
-                    list.addAll(calls.value.orEmpty())
-                    val model = CallModel(call)
-                    list.add(model)
-                    calls.postValue(list)
-                    callsCount.postValue(list.size)
-                    Log.i("$TAG There is [${list.size}] calls at this time")
+                    callModels.add(CallModel(call))
+                    postCalls()
                 }
             } else {
                 if (state == Call.State.End || state == Call.State.Released || state == Call.State.Error) {
                     Log.i(
                         "$TAG Call [${call.remoteAddress.asStringUriOnly()}] shouldn't be in calls list anymore, let's remove it"
                     )
-                    val list = arrayListOf<CallModel>()
-                    list.addAll(calls.value.orEmpty())
-                    list.remove(found)
-                    calls.postValue(list)
-                    callsCount.postValue(list.size)
-                    Log.i("$TAG There is [${list.size}] calls at this time")
+                    callModels.remove(found)
+                    postCalls()
                     found.destroy()
                 }
             }
@@ -173,14 +170,12 @@ class CallsViewModel
             core.addListener(coreListener)
 
             if (core.callsNb > 0) {
-                val list = arrayListOf<CallModel>()
                 for (call in core.calls) {
-                    val model = CallModel(call)
-                    list.add(model)
+                    if (callModels.none { it.call == call }) {
+                        callModels.add(CallModel(call))
+                    }
                 }
-                calls.postValue(list)
-                callsCount.postValue(list.size)
-                Log.i("$TAG There is [${list.size}] calls")
+                postCalls()
 
                 val currentCall = core.currentCall ?: core.calls.first()
                 Log.i("$TAG Current call is [${currentCall.remoteAddress.asStringUriOnly()}]")
@@ -211,7 +206,10 @@ class CallsViewModel
         super.onCleared()
 
         coreContext.postOnCoreThread { core ->
-            calls.value.orEmpty().forEach(CallModel::destroy)
+            callModels.forEach(CallModel::destroy)
+            callModels.clear()
+            otherCallModels.forEach(CallModel::destroy)
+            otherCallModels.clear()
             callsCount.postValue(0)
             core.removeListener(coreListener)
         }
@@ -262,17 +260,24 @@ class CallsViewModel
     }
 
     @WorkerThread
+    private fun postCalls() {
+        calls.postValue(ArrayList(callModels))
+        callsCount.postValue(callModels.size)
+        Log.i("$TAG There is [${callModels.size}] calls at this time")
+    }
+
+    @WorkerThread
     private fun updateOtherCallsInfo() {
         val core = coreContext.core
 
-        callsExceptCurrentOne.value.orEmpty().forEach(CallModel::destroy)
-        val list = arrayListOf<CallModel>()
+        otherCallModels.forEach(CallModel::destroy)
+        otherCallModels.clear()
         for (call in core.calls) {
             if (call != core.currentCall) {
-                list.add(CallModel(call))
+                otherCallModels.add(CallModel(call))
             }
         }
-        callsExceptCurrentOne.postValue(list)
+        callsExceptCurrentOne.postValue(ArrayList(otherCallModels))
 
         val callsCount = core.callsNb
         if (callsCount > 1) {

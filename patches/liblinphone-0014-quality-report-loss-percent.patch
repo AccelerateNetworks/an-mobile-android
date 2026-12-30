@@ -1,0 +1,97 @@
+From c3504cf4291f21fe8056e6762b6753d6ea43213a Mon Sep 17 00:00:00 2001
+From: Dan Ryan <dan@acceleratenetworks.com>
+Date: Wed, 30 Dec 2026 15:00:04 -0800
+Subject: [PATCH] 0014: quality reports give NLR/JDR as percent, mark AN=1 and
+ add ANRtp receive counters
+
+RFC 6035 NLR/JDR are percentages; the RFC 3611 rates are fractions of 256, so the
+stock rate/256 printed 0.0 for any loss under 5%. The ANRtp line carries
+rtp_session_get_stats() receive counters (received, lost, late, discarded) of the
+local session, so collectors get exact loss even on calls without RTCP XR.
+---
+ coreapi/quality_reporting.c | 28 ++++++++++++++++++++++++++--
+ coreapi/quality_reporting.h |  7 +++++++
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/coreapi/quality_reporting.c b/coreapi/quality_reporting.c
+index ebe02ad..1185145 100644
+--- a/coreapi/quality_reporting.c
++++ b/coreapi/quality_reporting.c
+@@ -244,12 +244,14 @@ append_metrics_to_buffer(char **buffer, size_t *size, size_t *offset, const repo
+ 		APPEND_IF_NUM_IN_RANGE(buffer, size, offset, " JBX=%d", rm->jitter_buffer.abs_max, 0, 65535);
+ 
+ 		append_to_buffer(buffer, size, offset, "\r\nPacketLoss:");
++		/* AN: RFC 6035 NLR/JDR are percentages; RFC 3611 loss/discard rates are fractions * 256.
++		 * Stock code printed rate/256 (a 0-1 fraction rounded to 0.1, so <5% loss read 0.0). */
+ 		IF_NUM_IN_RANGE(rm->packet_loss.network_packet_loss_rate, 0, 255,
+ 		                network_packet_loss_rate_str =
+-		                    float_to_one_decimal_string(rm->packet_loss.network_packet_loss_rate / 256));
++		                    float_to_one_decimal_string(rm->packet_loss.network_packet_loss_rate * 100.f / 256.f));
+ 		IF_NUM_IN_RANGE(rm->packet_loss.jitter_buffer_discard_rate, 0, 255,
+ 		                jitter_buffer_discard_rate_str =
+-		                    float_to_one_decimal_string(rm->packet_loss.jitter_buffer_discard_rate / 256));
++		                    float_to_one_decimal_string(rm->packet_loss.jitter_buffer_discard_rate * 100.f / 256.f));
+ 
+ 		APPEND_IF_NOT_NULL_STR(buffer, size, offset, " NLR=%s", network_packet_loss_rate_str);
+ 		APPEND_IF_NOT_NULL_STR(buffer, size, offset, " JDR=%s", jitter_buffer_discard_rate_str);
+@@ -296,6 +298,14 @@ append_metrics_to_buffer(char **buffer, size_t *size, size_t *offset, const repo
+ 	if (rm->user_agent != NULL) {
+ 		append_to_buffer(buffer, size, offset, "\r\nLinphoneExt:");
+ 		APPEND_IF_NOT_NULL_STR(buffer, size, offset, " UA=\"%s\"", rm->user_agent);
++		append_to_buffer(buffer, size, offset, " AN=1"); /* AN: NLR/JDR above are percent */
++	}
++
++	if (rm->an_packet_recv >= 0) {
++		append_to_buffer(buffer, size, offset,
++		                 "\r\nANRtp: RXPKT=%lld LOST=%lld LATE=%lld DISC=%lld", (long long)rm->an_packet_recv,
++		                 (long long)rm->an_cum_packet_loss, (long long)rm->an_outoftime,
++		                 (long long)rm->an_discarded);
+ 	}
+ 
+ 	append_to_buffer(buffer, size, offset, "\r\n");
+@@ -617,6 +627,16 @@ void linphone_reporting_update_media_info(LinphoneCall *call, int stats_type) {
+ 		report->info.local_addr.ssrc = rtp_session_get_send_ssrc(session);
+ 		report->info.remote_addr.ssrc = rtp_session_get_recv_ssrc(session);
+ 
++		{ /* AN: exact receive counters for the collector (ANRtp line) */
++			const rtp_stats_t *rs = rtp_session_get_stats(session);
++			if (rs != NULL) {
++				report->local_metrics.an_packet_recv = (int64_t)rs->packet_recv;
++				report->local_metrics.an_cum_packet_loss = (int64_t)rs->cum_packet_loss;
++				report->local_metrics.an_outoftime = (int64_t)rs->outoftime;
++				report->local_metrics.an_discarded = (int64_t)rs->discarded;
++			}
++		}
++
+ 		if (stream->qi != NULL) {
+ 			report->local_metrics.quality_estimates.moslq =
+ 			    ms_quality_indicator_get_average_lq_rating(stream->qi) >= 0
+@@ -845,6 +865,10 @@ reporting_session_report_t *linphone_reporting_new() {
+ 
+ 		metrics[i]->packet_loss.network_packet_loss_rate = -1;
+ 		metrics[i]->packet_loss.jitter_buffer_discard_rate = -1;
++		metrics[i]->an_packet_recv = -1; /* AN: no ANRtp line unless filled */
++		metrics[i]->an_cum_packet_loss = -1;
++		metrics[i]->an_outoftime = -1;
++		metrics[i]->an_discarded = -1;
+ 
+ 		metrics[i]->jitter_buffer.adaptive = -1;
+ 		metrics[i]->jitter_buffer.abs_max = -1;
+diff --git a/coreapi/quality_reporting.h b/coreapi/quality_reporting.h
+index 3e0eeb6..094ac30 100644
+--- a/coreapi/quality_reporting.h
++++ b/coreapi/quality_reporting.h
+@@ -99,6 +99,13 @@ typedef struct reporting_content_metrics {
+ 	// custom extension
+ 	char *user_agent;
+ 
++	// AN: receive counters of the local RTP session (rtp_session_get_stats), local metrics only.
++	// -1 = not set. Printed as "ANRtp: RXPKT= LOST= LATE= DISC=" so collectors get exact loss.
++	int64_t an_packet_recv;
++	int64_t an_cum_packet_loss;
++	int64_t an_outoftime;
++	int64_t an_discarded;
++
+ 	// for internal processing
+ 	uint8_t rtcp_xr_count; // number of RTCP XR packets received since last report, used to compute average of
+ 	                       // instantaneous parameters as stated in the RFC 6035 (4.5)

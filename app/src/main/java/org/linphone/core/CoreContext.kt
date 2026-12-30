@@ -181,6 +181,10 @@ class CoreContext
     lateinit var historySync: HistorySync
         private set
 
+    // drops the second copy of a text the PBX sent twice (same X-Message-ID)
+    lateinit var inboundDedupe: InboundMessageDedupe
+        private set
+
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         @WorkerThread
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -305,6 +309,7 @@ class CoreContext
                 for (message in messages) {
                     // Never do auto media export for ephemeral messages!
                     if (message?.isEphemeral == true) continue
+                    if (inboundDedupe.wasDropped(message)) continue
 
                     for (content in message?.contents.orEmpty()) {
                         if (content.isFile) {
@@ -906,6 +911,7 @@ class CoreContext
         coreThread = Handler(looper)
         autoLogUploader = AutoLogUploader(context, coreThread)
         historySync = HistorySync(context)
+        inboundDedupe = InboundMessageDedupe(context)
 
         val ownNetworkMonitor = corePreferences.config.getBool("app", "own_network_monitor", true)
         // Kept in the user config (the Core reads it again after remote provisioning); it must not be in
@@ -914,6 +920,8 @@ class CoreContext
         corePreferences.config.setInt("sip", "auto_net_state_mon", if (ownNetworkMonitor) 0 else 1)
 
         core = Factory.instance().createCoreWithConfig(corePreferences.config, context)
+        // first of all listeners: a repeated copy is deleted before any other one counts or shows it
+        core.addListener(inboundDedupe.listener)
         runReadyCallbacks()
         if (ownNetworkMonitor) {
             networkMonitor = NetworkReachabilityMonitor(context, core, coreThread)

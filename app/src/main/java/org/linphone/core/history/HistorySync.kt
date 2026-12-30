@@ -589,6 +589,11 @@ class HistorySync(context: Context) {
             import.invalid++
             return
         }
+        // came in live already (its X-Message-ID is this id): the live copy can be older than the match window
+        if (incoming && coreContext.inboundDedupe.receivedLive(room, id)) {
+            import.duplicateTexts++
+            return
+        }
         // the live-copy check (same text or file a few minutes apart) is a database scan per text: not for new rooms
         val matchWindow = if (roomKey in import.newRooms) -1 else TEXT_MATCH_WINDOW
         val message = if (isMedia) {

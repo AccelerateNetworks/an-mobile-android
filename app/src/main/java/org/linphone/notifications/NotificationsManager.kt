@@ -321,6 +321,13 @@ class NotificationsManager
             Log.i("$TAG Received [${messages.size}] aggregated messages")
             if (corePreferences.disableChat) return
 
+            // a second copy of a text the PBX sent twice was deleted already: never notify it
+            val shown = messages.filterNot { coreContext.inboundDedupe.wasDropped(it) }.toTypedArray()
+            if (shown.isEmpty()) {
+                Log.i("$TAG Only repeated copies of texts already received, nothing to notify")
+                return
+            }
+
             val id = LinphoneUtils.getConversationId(chatRoom)
             if (currentlyDisplayedChatRoomId.isNotEmpty() && id == currentlyDisplayedChatRoomId) {
                 Log.i(
@@ -328,7 +335,7 @@ class NotificationsManager
                 )
 
                 var playSound = false
-                for (message in messages) {
+                for (message in shown) {
                     if (!message.isOutgoing && !message.isRead) {
                         playSound = true
                         break
@@ -345,7 +352,7 @@ class NotificationsManager
                 return
             }
 
-            showChatRoomNotification(chatRoom, messages)
+            showChatRoomNotification(chatRoom, shown)
         }
 
         @WorkerThread

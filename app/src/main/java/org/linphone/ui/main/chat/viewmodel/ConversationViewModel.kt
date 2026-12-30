@@ -754,6 +754,10 @@ class ConversationViewModel
         // Prevents message duplicates
         val eventsToAdd = arrayListOf<EventLog>()
         for (event in eventLogs) {
+            if (coreContext.inboundDedupe.wasDropped(event.chatMessage)) {
+                Log.w("$TAG Received message with ID [${event.chatMessage?.messageId}] is a repeated copy, already deleted")
+                continue
+            }
             if (event.chatMessage != null && event.chatMessage?.messageId.orEmpty().isNotEmpty()) {
                 val found = list.find {
                     it.model is MessageModel && it.model.chatMessage.messageId == event.chatMessage?.messageId

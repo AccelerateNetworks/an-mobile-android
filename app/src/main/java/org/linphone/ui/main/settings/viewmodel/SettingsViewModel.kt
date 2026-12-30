@@ -250,6 +250,8 @@ class SettingsViewModel
     val keepAliveThirdPartyAccountsService = MutableLiveData<Boolean>()
     val autoLogUploadAvailable = MutableLiveData<Boolean>()
     val autoLogUpload = MutableLiveData<Boolean>()
+
+    val callAssist = MutableLiveData<Boolean>()
     val useSmffForCallRecording = MutableLiveData<Boolean>()
 
     val deviceName = MutableLiveData<String>()
@@ -418,6 +420,7 @@ class SettingsViewModel
             // Only shown when provisioning turned automatic log upload on
             autoLogUploadAvailable.postValue(core.config.getBool("app", "auto_log_upload", false))
             autoLogUpload.postValue(!corePreferences.autoLogUploadUserDisabled)
+            callAssist.postValue(corePreferences.callAssist)
 
             deviceName.postValue(corePreferences.deviceName)
             remoteProvisioningUrl.postValue(core.provisioningUri)
@@ -968,6 +971,16 @@ class SettingsViewModel
         coreContext.postOnCoreThread {
             corePreferences.autoStart = newValue
             startAtBoot.postValue(newValue)
+        }
+    }
+
+    @UiThread
+    fun toggleCallAssist() {
+        val newValue = callAssist.value == false
+
+        coreContext.postOnCoreThread {
+            corePreferences.callAssist = newValue
+            callAssist.postValue(newValue)
         }
     }
 

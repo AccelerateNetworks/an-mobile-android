@@ -291,9 +291,41 @@
             android:paddingBottom="15dp"
             android:text="@string/call_action_record_call"
             android:labelFor="@id/record_call"
-            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/call_assist_label"
             app:layout_constraintStart_toEndOf="@id/pause_call_label"
             app:layout_constraintTop_toBottomOf="@id/record_call" />
+
+        <ImageView
+            android:id="@+id/call_assist"
+            android:onClick="@{() -> viewModel.toggleCallAssist()}"
+            android:selected="@{viewModel.assistPanelVisible}"
+            android:visibility="@{viewModel.callAssistAvailable ? View.VISIBLE : View.GONE, default=gone}"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/call_button_size"
+            android:layout_marginTop="@dimen/call_extra_button_top_margin"
+            android:background="@drawable/in_call_button_background_green"
+            android:padding="@dimen/call_button_icon_padding"
+            android:src="@drawable/waveform"
+            android:contentDescription="@string/call_action_call_assist"
+            app:layout_constraintDimensionRatio="1:1"
+            app:layout_constraintEnd_toEndOf="@id/call_assist_label"
+            app:layout_constraintStart_toStartOf="@id/call_assist_label"
+            app:layout_constraintTop_toBottomOf="@id/main_actions"
+            app:tint="@color/in_call_button_tint_color" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/in_call_extra_action_label_style"
+            android:id="@+id/call_assist_label"
+            android:onClick="@{() -> viewModel.toggleCallAssist()}"
+            android:visibility="@{viewModel.callAssistAvailable ? View.VISIBLE : View.GONE, default=gone}"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:paddingBottom="15dp"
+            android:text="@string/call_action_call_assist"
+            android:labelFor="@id/call_assist"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toEndOf="@id/record_call_label"
+            app:layout_constraintTop_toBottomOf="@id/call_assist" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

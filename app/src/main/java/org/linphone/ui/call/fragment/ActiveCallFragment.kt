@@ -20,8 +20,12 @@
 package org.linphone.ui.call.fragment
 
 import android.app.Dialog
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.TextUtils
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,15 +33,19 @@ import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.UiThread
+import androidx.appcompat.widget.AppCompatTextView
 import androidx.constraintlayout.widget.ConstraintSet
+import androidx.core.content.ContextCompat
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.fragment.findNavController
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import androidx.window.layout.FoldingFeature
+import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.R
+import org.linphone.core.callassist.MenuOption
 import org.linphone.core.tools.Log
 import org.linphone.databinding.CallActiveFragmentBinding
 import org.linphone.ui.GenericActivity
@@ -300,6 +308,10 @@ class ActiveCallFragment : GenericCallFragment() {
             }
         }
 
+        callViewModel.assistMenu.observe(viewLifecycleOwner) { options ->
+            showCallAssistMenu(options.orEmpty())
+        }
+
         callViewModel.showNumpadBottomSheetEvent.observe(viewLifecycleOwner) {
             it.consume {
                 actionsBottomSheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED
@@ -504,5 +516,43 @@ class ActiveCallFragment : GenericCallFragment() {
         zrtpSasDialog = dialog
         callViewModel.isZrtpDialogVisible = false
         callViewModel.isZrtpAlertDialogVisible = true
+    }
+
+    @UiThread
+    private fun showCallAssistMenu(options: List<MenuOption>) {
+        val container = binding.callAssistPanel.callAssistMenu
+        container.removeAllViews()
+        container.visibility = if (options.isEmpty()) View.GONE else View.VISIBLE
+        val density = resources.displayMetrics.density
+        val margin = (4 * density).toInt()
+        for (option in options) {
+            val digit = option.digit.toString()
+            val label = SpannableString(
+                if (option.label.isEmpty()) digit else getString(R.string.call_assist_menu_button, digit, option.label)
+            )
+            label.setSpan(StyleSpan(Typeface.BOLD), 0, digit.length, 0)
+            val button = AppCompatTextView(requireContext()).apply {
+                text = label
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(context, R.color.bc_white))
+                background = ContextCompat.getDrawable(context, R.drawable.call_assist_menu_button_background)
+                setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = (260 * density).toInt()
+                isClickable = true
+                isFocusable = true
+                contentDescription = getString(R.string.call_assist_menu_button_description, digit, option.label.ifEmpty { digit })
+                setOnClickListener {
+                    callViewModel.pressAssistMenuOption(option.digit)
+                }
+            }
+            val params = FlexboxLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            params.setMargins(0, margin, 2 * margin, margin)
+            container.addView(button, params)
+        }
     }
 }

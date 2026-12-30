@@ -53,6 +53,7 @@ import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.compatibility.Compatibility
 import org.linphone.contacts.ContactsManager
 import org.linphone.contacts.PresencePausePolicy
+import org.linphone.core.callassist.CallAssistManager
 import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
@@ -101,6 +102,9 @@ class CoreContext
 
     // an-tunnel: second (cellular) path for calls while on Wi-Fi
     val tunnelMultipath = TunnelMultipath(context)
+
+    // In-call captions, menu buttons and Hold For Me; lives here so its alerts outlive the call screen
+    val callAssist: CallAssistManager by lazy { CallAssistManager(context) }
 
     val telecomManager = TelecomManager(context)
 
@@ -466,6 +470,11 @@ class CoreContext
         }
 
         @WorkerThread
+        override fun onInfoReceived(core: Core, call: Call, message: InfoMessage) {
+            callAssist.onInfoReceived(call, message)
+        }
+
+        @WorkerThread
         override fun onCallStateChanged(
             core: Core,
             call: Call,
@@ -477,6 +486,7 @@ class CoreContext
                 "$TAG Call [${call.remoteAddress.asStringUriOnly()}] state changed [$currentState]"
             )
             tunnelMultipath.onCallStateChanged(core)
+            callAssist.onCallStateChanged(call, currentState)
             if (currentState == Call.State.Released) {
                 autoLogUploader.onCallReleased(core)
                 if (core.callsNb == 0) networkMonitor?.onLastCallEnded()

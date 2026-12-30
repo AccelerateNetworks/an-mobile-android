@@ -27,7 +27,9 @@ import androidx.annotation.AnyThread
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
 import androidx.core.app.ActivityCompat
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,6 +58,10 @@ import org.linphone.core.MediaDirection
 import org.linphone.core.MediaEncryption
 import org.linphone.core.Reason
 import org.linphone.core.SecurityLevel
+import org.linphone.core.callassist.AssistStatus
+import org.linphone.core.callassist.CallAssistState
+import org.linphone.core.callassist.HoldState
+import org.linphone.core.callassist.MenuOption
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.call.conference.viewmodel.ConferenceViewModel
@@ -270,6 +276,30 @@ class CurrentCallViewModel
     val clearPressedDtmfBarEvent: MutableLiveData<Event<Boolean>> by lazy {
         MutableLiveData()
     }
+
+    // Call assist: captions, menu buttons and Hold For Me (state lives in coreContext.callAssist)
+
+    val callAssistAvailable = MutableLiveData<Boolean>()
+
+    val assistPanelVisible = MutableLiveData<Boolean>()
+
+    val assistStatusText = MutableLiveData<String>()
+
+    val assistCaptions = MutableLiveData<String>()
+
+    val assistMenu = MutableLiveData<List<MenuOption>>()
+
+    val assistActive = MutableLiveData<Boolean>()
+
+    val assistHoldForMe = MutableLiveData<Boolean>()
+
+    val assistHoldStateText = MutableLiveData<String>()
+
+    val assistPersonOnLine = MutableLiveData<Boolean>()
+
+    private var assistSource: LiveData<CallAssistState>? = null
+
+    private val assistObserver = Observer<CallAssistState> { updateAssistUi(it) }
 
     // Sliding answer/decline button
 
@@ -553,6 +583,7 @@ class CurrentCallViewModel
             core.addListener(coreListener)
 
             isRecordingEnabled.postValue(!corePreferences.disableCallRecordings)
+            callAssistAvailable.postValue(corePreferences.callAssist)
             hideVideo.postValue(!core.isVideoEnabled)
             showSwitchCamera.postValue(coreContext.showSwitchCameraButton())
 
@@ -597,6 +628,8 @@ class CurrentCallViewModel
     @UiThread
     override fun onCleared() {
         super.onCleared()
+        assistSource?.removeObserver(assistObserver)
+        assistSource = null
 
         coreContext.postOnCoreThread { core ->
             core.removeListener(coreListener)
@@ -937,6 +970,83 @@ class CurrentCallViewModel
     }
 
     @UiThread
+    fun toggleCallAssist() {
+        val open = assistPanelVisible.value == true
+        // Opening it from the extra actions: fold them away so the panel shows
+        if (!open) toggleExtraActionsBottomSheetEvent.value = Event(true)
+        coreContext.postOnCoreThread {
+            if (::currentCall.isInitialized) {
+                if (open) {
+                    coreContext.callAssist.stop(currentCall)
+                } else {
+                    coreContext.callAssist.start(currentCall)
+                }
+            }
+        }
+    }
+
+    @UiThread
+    fun closeCallAssist() {
+        coreContext.postOnCoreThread {
+            if (::currentCall.isInitialized) coreContext.callAssist.stop(currentCall)
+        }
+    }
+
+    @UiThread
+    fun toggleHoldForMe() {
+        val on = assistHoldForMe.value != true
+        coreContext.postOnCoreThread {
+            if (::currentCall.isInitialized) coreContext.callAssist.setHoldForMe(currentCall, on)
+        }
+    }
+
+    @UiThread
+    fun pressAssistMenuOption(digit: Char) {
+        coreContext.postOnCoreThread {
+            if (::currentCall.isInitialized) coreContext.callAssist.pressMenuOption(currentCall, digit)
+        }
+    }
+
+    @UiThread
+    private fun observeCallAssist(source: LiveData<CallAssistState>) {
+        if (source === assistSource) return
+        assistSource?.removeObserver(assistObserver)
+        assistSource = source
+        source.observeForever(assistObserver)
+    }
+
+    @UiThread
+    private fun updateAssistUi(state: CallAssistState) {
+        val context = coreContext.context
+        assistPanelVisible.value = state.panelVisible
+        assistActive.value = state.status == AssistStatus.ACTIVE
+        assistStatusText.value = when (state.status) {
+            AssistStatus.STARTING -> context.getString(R.string.call_assist_starting)
+            AssistStatus.UNAVAILABLE -> context.getString(R.string.call_assist_unavailable)
+            AssistStatus.ACTIVE -> if (state.captions.isEmpty()) context.getString(R.string.call_assist_listening) else ""
+            AssistStatus.OFF -> ""
+        }
+        assistCaptions.value = state.captions.joinToString("\n") { it.text }
+        if (assistMenu.value != state.menu) assistMenu.value = state.menu
+        assistHoldForMe.value = state.holdForMe
+        assistPersonOnLine.value = state.holdState == HoldState.PERSON
+        assistHoldStateText.value = when {
+            state.stoppedListening -> context.getString(R.string.call_assist_hold_stopped_listening)
+            state.holdState == HoldState.PERSON -> context.getString(R.string.call_assist_hold_person)
+            state.holdOffReason == "you_spoke" -> context.getString(R.string.call_assist_hold_off_you_spoke)
+            !state.holdForMe -> context.getString(R.string.call_assist_hold_for_me_hint)
+            else -> when (state.holdState) {
+                null -> context.getString(R.string.call_assist_hold_waiting)
+                HoldState.ON_HOLD, HoldState.LISTENING -> context.getString(R.string.call_assist_hold_on_hold)
+                HoldState.IVR -> context.getString(R.string.call_assist_hold_ivr)
+                HoldState.MUSIC -> context.getString(R.string.call_assist_hold_music)
+                HoldState.ASSISTANT -> context.getString(R.string.call_assist_hold_assistant)
+                else -> context.getString(R.string.call_assist_hold_on_hold)
+            }
+        }
+    }
+
+    @UiThread
     fun createConversation() {
         if (::currentCall.isInitialized) {
             coreContext.postOnCoreThread {
@@ -1087,6 +1197,8 @@ class CurrentCallViewModel
         terminatedByUser = false
         endedByConnectionLoss = false
         currentCall = call
+        val assistState = coreContext.callAssist.stateFor(call)
+        coreContext.postOnMainThread { observeCallAssist(assistState) }
         callStatsModel.update(call, call.audioStats)
         callMediaEncryptionModel.update(call)
         call.addListener(callListener)

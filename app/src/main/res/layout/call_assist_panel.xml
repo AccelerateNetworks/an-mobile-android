@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+        <import type="android.view.View" />
+        <variable
+            name="viewModel"
+            type="org.linphone.ui.call.viewmodel.CurrentCallViewModel" />
+    </data>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:clickable="true"
+        android:focusable="false"
+        android:background="@drawable/shape_squircle_gray_600_background">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/waveform"
+                android:importantForAccessibility="no"
+                app:tint="@color/bc_white" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/call_header_style"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/call_assist_title"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:accessibilityHeading="true" />
+
+            <ImageView
+                android:id="@+id/call_assist_close"
+                android:onClick="@{() -> viewModel.closeCallAssist()}"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="6dp"
+                android:src="@drawable/x"
+                android:background="@drawable/circle_transparent_dark_button_background"
+                android:contentDescription="@string/call_assist_close"
+                app:tint="@color/bc_white" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@{viewModel.assistStatusText, default=`Listening…`}"
+            android:textColor="@color/gray_300"
+            android:textSize="14sp"
+            android:visibility="@{viewModel.assistStatusText.length() > 0 ? View.VISIBLE : View.GONE}" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style"
+            android:id="@+id/call_assist_captions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@{viewModel.assistCaptions, default=`Thank you for calling.\nFor billing press 2.`}"
+            android:textColor="@color/bc_white"
+            android:textSize="16sp"
+            android:maxLines="4"
+            android:ellipsize="start"
+            android:accessibilityLiveRegion="polite"
+            android:visibility="@{viewModel.assistCaptions.length() > 0 ? View.VISIBLE : View.GONE}" />
+
+        <com.google.android.flexbox.FlexboxLayout
+            android:id="@+id/call_assist_menu"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:visibility="gone"
+            app:flexWrap="wrap"
+            app:justifyContent="flex_start" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="@{viewModel.assistActive || viewModel.assistPersonOnLine ? View.VISIBLE : View.GONE}">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    style="@style/call_header_style"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/call_assist_hold_for_me"
+                    android:textSize="14sp"
+                    android:labelFor="@id/call_assist_hold_for_me_switch" />
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    style="@style/default_text_style"
+                    android:id="@+id/call_assist_hold_state"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@{viewModel.assistHoldStateText, default=`On hold`}"
+                    android:textColor="@{viewModel.assistPersonOnLine ? @color/green_success_500 : @color/gray_300, default=@color/gray_300}"
+                    android:textSize="@{viewModel.assistPersonOnLine ? @dimen/call_assist_person_text_size : @dimen/call_assist_state_text_size, default=@dimen/call_assist_state_text_size}"
+                    android:accessibilityLiveRegion="assertive" />
+            </LinearLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                style="@style/material_switch_style"
+                android:id="@+id/call_assist_hold_for_me_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="@{viewModel.assistHoldForMe}"
+                android:enabled="@{viewModel.assistActive}"
+                android:onClick="@{() -> viewModel.toggleHoldForMe()}" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</layout>

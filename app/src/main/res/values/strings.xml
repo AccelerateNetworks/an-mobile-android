@@ -21,6 +21,7 @@
     <string name="notification_channel_chat_id" translatable="false">linphone_6.0_notification_chat_id</string>
     <string name="notification_channel_without_ringtone_incoming_call_id" translatable="false">linphone_6.0.1_notification_incoming_call_id</string>
     <string name="notification_channel_account_error_id" translatable="false">linphone_6.1_account_error_id</string>
+    <string name="notification_channel_call_assist_id" translatable="false">an_call_assist_alert_id</string>
 
     <string name="emoji_love" translatable="false">❤️</string>
     <string name="emoji_thumbs_up" translatable="false">👍</string>
@@ -94,6 +95,11 @@
     <string name="notification_channel_service_desc">This service will run all the time to keep app alive and allow you to receive calls and messages without push notifications.</string>
     <string name="notification_channel_chat_name">Instant messages notifications</string>
     <string name="notification_channel_account_error_name">Account error notifications</string>
+    <string name="notification_channel_call_assist_name">Hold For Me alerts</string>
+    <string name="notification_call_assist_person_title">A live person is on the line</string>
+    <string name="notification_call_assist_person_text">Tap to go back to your call</string>
+    <string name="notification_call_assist_stopped_title">Hold For Me stopped listening</string>
+    <string name="notification_call_assist_stopped_text">Keep an ear on the call yourself</string>
     <string name="notification_chat_message_reaction_received">Reacted by %1$s to: %2$s</string>
     <string name="notification_mark_message_as_read">Mark as read</string>
     <string name="notification_reply_to_message">Reply</string>
@@ -374,6 +380,7 @@
     <string name="settings_advanced_start_at_boot_title">Start when device boots</string>
     <string name="settings_advanced_keep_alive_service_title">Keep app alive using Service</string>
     <string name="settings_advanced_auto_log_upload_title">Send diagnostic logs automatically</string>
+    <string name="settings_advanced_call_assist_title">Call assist in calls (beta)</string>
     <string name="settings_advanced_device_id">Device ID</string>
     <string name="settings_advanced_device_id_hint">Alpha-numerical characters only</string>
     <string name="settings_advanced_upload_server_url">File sharing server URL</string>
@@ -820,6 +827,24 @@
     <string name="call_action_resume_call">Resume</string>
     <string name="call_action_record_call">Record</string>
     <string name="call_action_stop_record_call">Stop recording</string>
+    <string name="call_action_call_assist">Call assist</string>
+    <string name="call_assist_title">Call assist</string>
+    <string name="call_assist_close">Turn off call assist</string>
+    <string name="call_assist_starting">Starting…</string>
+    <string name="call_assist_listening">Listening…</string>
+    <string name="call_assist_unavailable">Call assist isn\'t available on this call</string>
+    <string name="call_assist_menu_button">%1$s %2$s</string>
+    <string name="call_assist_menu_button_description">Press %1$s for %2$s</string>
+    <string name="call_assist_hold_for_me">Hold For Me</string>
+    <string name="call_assist_hold_for_me_hint">Put the phone down, we\'ll ring when a person picks up</string>
+    <string name="call_assist_hold_waiting">Waiting…</string>
+    <string name="call_assist_hold_on_hold">On hold</string>
+    <string name="call_assist_hold_ivr">Recording playing</string>
+    <string name="call_assist_hold_music">Hold music</string>
+    <string name="call_assist_hold_assistant">Virtual assistant</string>
+    <string name="call_assist_hold_person">Live person!</string>
+    <string name="call_assist_hold_stopped_listening">Hold For Me stopped listening</string>
+    <string name="call_assist_hold_off_you_spoke">Turned off because you spoke</string>
     <string name="call_action_hang_up">Hang up</string>
     <string name="call_action_decline">Decline</string>
     <string name="call_action_answer">Answer</string>

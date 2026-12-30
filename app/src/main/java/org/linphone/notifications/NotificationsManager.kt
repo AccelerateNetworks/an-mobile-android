@@ -646,6 +646,7 @@ class NotificationsManager
         createActiveCallNotificationChannel()
         createMessageChannel()
         createAccountErrorNotificationChannel()
+        createCallAssistNotificationChannel()
     }
 
     @WorkerThread
@@ -2027,6 +2028,22 @@ class NotificationsManager
         val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_LOW).apply {
             description = context.getString(R.string.notification_channel_service_desc)
             enableLights(false)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        notificationManager.createNotificationChannel(channel)
+    }
+
+    @MainThread
+    private fun createCallAssistNotificationChannel() {
+        val id = context.getString(R.string.notification_channel_call_assist_id)
+        val name = context.getString(R.string.notification_channel_call_assist_name)
+
+        // Hold For Me: "a person picked up". CallAssistAlerter plays its own tone in the call and vibrates
+        val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            description = name
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
         }

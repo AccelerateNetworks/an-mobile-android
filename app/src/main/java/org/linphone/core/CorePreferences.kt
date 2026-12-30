@@ -184,6 +184,14 @@ class CorePreferences
             config.setString("app", "auto_log_upload_last_failure", value.toString())
         }
 
+    // In-call captions, menu buttons and Hold For Me (an-callassist on the PBX); provisioning sets [app] call_assist=1
+    @get:AnyThread @set:WorkerThread
+    var callAssist: Boolean
+        get() = config.getBool("app", "call_assist", false)
+        set(value) {
+            config.setBool("app", "call_assist", value)
+        }
+
     @get:AnyThread @set:WorkerThread
     var keepServiceAlive: Boolean
         get() = config.getBool("app", "keep_service_alive", false)

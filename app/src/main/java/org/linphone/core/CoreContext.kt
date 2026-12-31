@@ -367,6 +367,8 @@ class CoreContext
             message: String?
         ) {
             Log.i("$TAG Configuring state changed [$status], message is [$message]")
+            // Before the SDK configures the tunnel from the fetched config (right after this callback)
+            keepTunnelModeAfterProvisioning(core, status == ConfiguringState.Successful)
             if (status == ConfiguringState.Successful) {
                 // The SDK only reads [misc] uuid at start (right after GlobalState.Startup), so this run keeps
                 // its own id anyway; this keeps a provisioned shared one from being saved
@@ -1075,6 +1077,7 @@ class CoreContext
         core.config.setBool("misc", "fetch_contacts_vcard_list_at_startup", false)
         contactsManager.takeOverPresenceSwitch(core)
         Log.i("$TAG Core has been configured with user-agent [${core.userAgent}], starting it")
+        keepTunnelModeAtStart(core)
         snapshotConfigForProvisioning()
         clearOwedPhoneNotices()
         core.start()
@@ -1815,7 +1818,44 @@ class CoreContext
     /** The config before a remote provisioning fetch, to tell whether the fetch changed anything. */
     @WorkerThread
     private fun snapshotConfigForProvisioning() {
+        val store = TunnelModeChoiceStore(core.config)
+        if (TunnelModeChoice.recover(store)) {
+            Log.w("$TAG Tunnel multipath held for an unfinished provisioning fetch put back")
+        }
         configBeforeProvisioning = if (core.provisioningUri.isNullOrEmpty()) null else core.config.dump()
+        if (configBeforeProvisioning != null && TunnelModeChoice.beforeFetch(store)) {
+            core.config.sync()
+            Log.i(
+                "$TAG Tunnel mode [${TunnelModeChoice.userMode(store)}] was chosen in Settings, it stays unless provisioning sends the tunnel rollback"
+            )
+        }
+    }
+
+    /** The tunnel mode chosen in Settings, if the config lost it (a fetch whose result never came). */
+    @WorkerThread
+    private fun keepTunnelModeAtStart(core: Core) {
+        val user = TunnelModeChoice.userMode(TunnelModeChoiceStore(core.config)) ?: return
+        if (!core.tunnelAvailable()) return
+        val tunnel = core.tunnel ?: return
+        val current = TunnelModeChoice.modeOf(tunnel.mode.ordinal)
+        if (current == user) return
+        Log.i("$TAG Tunnel mode [$current] in config, setting [$user] chosen in Settings back")
+        tunnel.mode = Tunnel.Mode.fromInt(TunnelModeChoice.indexOf(user))
+    }
+
+    /** Puts the tunnel mode chosen in Settings back over a provisioned one, unless the fetch sent the rollback. */
+    @WorkerThread
+    private fun keepTunnelModeAfterProvisioning(core: Core, applied: Boolean) {
+        when (val outcome = TunnelModeChoice.afterFetch(TunnelModeChoiceStore(core.config), applied)) {
+            is TunnelModeChoice.Outcome.Kept -> Log.i(
+                "$TAG Tunnel mode [${outcome.user}] chosen in Settings kept, provisioning had set [${outcome.provisioned}]"
+            )
+            is TunnelModeChoice.Outcome.RolledBack -> Log.w(
+                "$TAG Provisioning sent the tunnel rollback (an_multipath=off): tunnel mode [${outcome.dropped}] chosen in Settings dropped, the provisioned mode applies"
+            )
+            TunnelModeChoice.Outcome.Unchanged -> {}
+        }
+        core.config.sync()
     }
 
     @WorkerThread

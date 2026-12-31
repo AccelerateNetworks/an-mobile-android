@@ -329,10 +329,11 @@ class SettingsFragment : GenericMainFragment() {
         )
         tunnelModeAdapter.setDropDownViewResource(R.layout.generic_dropdown_cell)
         binding.tunnelSettings.tunnelModeSpinner.adapter = tunnelModeAdapter
-        binding.tunnelSettings.tunnelModeSpinner.onItemSelectedListener = tunnelModeListener
 
         viewModel.tunnelModeIndex.observe(viewLifecycleOwner) { index ->
             binding.tunnelSettings.tunnelModeSpinner.setSelection(index)
+            // Only once the stored mode is shown: the spinner's first layout reports item 0
+            binding.tunnelSettings.tunnelModeSpinner.onItemSelectedListener = tunnelModeListener
         }
 
         // Tunnel multipath ("Keep calls up with mobile data")

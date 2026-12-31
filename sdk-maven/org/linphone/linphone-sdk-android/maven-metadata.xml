@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <metadata><groupId>org.linphone</groupId><artifactId>linphone-sdk-android</artifactId><versioning>
-<latest>5.5.46-an1-sync10</latest><release>5.5.46-an1-sync10</release><versions>
+<latest>5.5.46-an1-sync12</latest><release>5.5.46-an1-sync12</release><versions>
 <version>5.5.46-an1</version>
 <version>5.5.46-an1-sync1</version>
 <version>5.5.46-an1-sync2</version>
@@ -12,4 +12,5 @@
 <version>5.5.46-an1-sync8</version>
 <version>5.5.46-an1-sync9</version>
 <version>5.5.46-an1-sync10</version>
+<version>5.5.46-an1-sync12</version>
 </versions></versioning></metadata>

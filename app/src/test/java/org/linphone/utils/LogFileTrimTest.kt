@@ -53,4 +53,51 @@ class LogFileTrimTest {
         assertTrue(File(d, "linphone2.log").length() <= 100_000L)
         assertTrue(File(d, "linphone2.log").readText().endsWith("b line 80000\n"))
     }
+
+    private fun records(n: Int): String {
+        val sb = StringBuilder()
+        for (i in 1..n) {
+            val ms = (i % 1000).toString().padStart(3, '0')
+            sb.append("2026-12-31 09:33:54:$ms [app/belle-sip] MESSAGE record $i\n")
+            if (i % 3 == 0) {
+                // a SIP message: one record over several lines, only the first has the timestamp
+                sb.append("REGISTER sips:example.com SIP/2.0\nVia: SIP/2.0/TLS 10.0.0.1:5061\nCall-ID: abc$i\n\n")
+            }
+        }
+        return sb.toString()
+    }
+
+    @Test
+    fun cutStartsAtARecordNotAContinuationLine() {
+        val d = dir()
+        val f = File(d, "linphone1.log")
+        f.writeText(records(40_000))
+        val max = 100_000L
+        // try many cut points so some land inside a multi-line SIP record
+        for (extra in 0 until 200 step 7) {
+            f.writeText(records(40_000) + "x".repeat(extra) + "\n")
+            LogFileTrim.keepTail(f, max)
+            val head = f.readBytes().copyOfRange(0, 24)
+            assertTrue("cut at +$extra starts with: " + String(head), LogFileTrim.isRecordHead(head))
+            assertTrue(f.length() <= max)
+        }
+    }
+
+    @Test
+    fun tailWithoutRecordsFallsBackToLineStart() {
+        val d = dir()
+        val f = File(d, "linphone1.log")
+        f.writeText(lines(100_000, "plain"))
+        LogFileTrim.keepTail(f, 50_000L)
+        assertTrue(f.readText().startsWith("plain line "))
+        assertTrue(f.length() <= 50_000L)
+    }
+
+    @Test
+    fun recordHeadPattern() {
+        assertTrue(LogFileTrim.isRecordHead("2026-12-31 09:33:54:131 [x]".toByteArray()))
+        assertFalse(LogFileTrim.isRecordHead("Via: SIP/2.0/TLS 10.0.0.1:5061;x".toByteArray()))
+        assertFalse(LogFileTrim.isRecordHead("2026-12-31 09:33:54.131 [x]".toByteArray()))
+        assertFalse(LogFileTrim.isRecordHead("short".toByteArray()))
+    }
 }

@@ -51,6 +51,7 @@ import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioGainConfig
 import org.linphone.utils.Event
 import org.linphone.utils.LinphoneUtils
+import org.linphone.utils.LogUploadReference
 import org.linphone.utils.ProvisioningUrl
 
 class SettingsViewModel
@@ -303,6 +304,13 @@ class SettingsViewModel
     val logcat = MutableLiveData<Boolean>()
     val fileSharingServerUrl = MutableLiveData<String>()
     val logsSharingServerUrl = MutableLiveData<String>()
+
+    // What the two fields above showed, null until loaded
+    @Volatile
+    private var shownFileSharingServerUrl: String? = null
+
+    @Volatile
+    private var shownLogsSharingServerUrl: String? = null
     val createEndToEndEncryptedConferences = MutableLiveData<Boolean>()
     val advancedCallStatsEnabled = MutableLiveData<Boolean>()
     val telecomManagerDisabled = MutableLiveData<Boolean>()
@@ -452,8 +460,13 @@ class SettingsViewModel
             setupCodecs()
 
             logcat.postValue(corePreferences.printLogsInLogcat)
-            fileSharingServerUrl.postValue(core.fileTransferServer)
-            logsSharingServerUrl.postValue(core.logCollectionUploadServerUrl)
+            // Shown without their query (it holds access tokens); saved again only if edited
+            val shownFileSharing = LogUploadReference.redact(core.fileTransferServer)
+            val shownLogsSharing = LogUploadReference.redact(core.logCollectionUploadServerUrl)
+            shownFileSharingServerUrl = shownFileSharing
+            shownLogsSharingServerUrl = shownLogsSharing
+            fileSharingServerUrl.postValue(shownFileSharing)
+            logsSharingServerUrl.postValue(shownLogsSharing)
             createEndToEndEncryptedConferences.postValue(corePreferences.createEndToEndEncryptedMeetingsAndGroupCalls)
             enableVuMeters.postValue(corePreferences.showMicrophoneAndSpeakerVuMeters)
             advancedCallStatsEnabled.postValue(corePreferences.showAdvancedCallStats)
@@ -1232,17 +1245,26 @@ class SettingsViewModel
 
     @UiThread
     fun updateSharingServersUrl() {
+        val newFileSharingServerUrl = fileSharingServerUrl.value.orEmpty().trim()
+        val newLogsSharingServerUrl = logsSharingServerUrl.value.orEmpty().trim()
         coreContext.postOnCoreThread { core ->
-            val newFileSharingServerUrl = fileSharingServerUrl.value.orEmpty().trim()
-            if (newFileSharingServerUrl.isNotEmpty()) {
-                Log.i("$TAG Updated file sharing server URL to [$newFileSharingServerUrl]")
+            // Only an edited field is saved: the fields show the URLs without their query
+            val shownFileSharing = shownFileSharingServerUrl
+            if (shownFileSharing != null && newFileSharingServerUrl.isNotEmpty() &&
+                newFileSharingServerUrl != shownFileSharing.trim()
+            ) {
+                Log.i("$TAG Updated file sharing server URL to [${LogUploadReference.redact(newFileSharingServerUrl)}]")
                 core.fileTransferServer = newFileSharingServerUrl
+                shownFileSharingServerUrl = newFileSharingServerUrl
             }
 
-            val newLogsSharingServerUrl = logsSharingServerUrl.value.orEmpty().trim()
-            if (newLogsSharingServerUrl.isNotEmpty()) {
-                Log.i("$TAG Updated logs upload server URL to [$newLogsSharingServerUrl]")
+            val shownLogsSharing = shownLogsSharingServerUrl
+            if (shownLogsSharing != null && newLogsSharingServerUrl.isNotEmpty() &&
+                newLogsSharingServerUrl != shownLogsSharing.trim()
+            ) {
+                Log.i("$TAG Updated logs upload server URL to [${LogUploadReference.redact(newLogsSharingServerUrl)}]")
                 core.logCollectionUploadServerUrl = newLogsSharingServerUrl
+                shownLogsSharingServerUrl = newLogsSharingServerUrl
             }
         }
     }

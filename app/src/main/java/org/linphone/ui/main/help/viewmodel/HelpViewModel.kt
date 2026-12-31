@@ -38,6 +38,7 @@ import org.linphone.ui.GenericViewModel
 import org.linphone.utils.AppUtils
 import org.linphone.utils.Event
 import org.linphone.utils.FileUtils
+import org.linphone.utils.LogUploadReference
 
 class HelpViewModel
     @UiThread
@@ -135,7 +136,15 @@ class HelpViewModel
             if (logsUploadInProgress.value != true) return
             if (state == Core.LogCollectionUploadState.Delivered) {
                 logsUploadInProgress.postValue(false)
-                uploadDebugLogsFinishedEvent.postValue(Event(info))
+                // Only the stored file's reference is shared, never the URL the server answered with
+                val reference = LogUploadReference.reference(info)
+                Log.i("$TAG Logs delivered, reference [$reference]")
+                val text = if (reference != null) {
+                    AppUtils.getFormattedString(R.string.help_troubleshooting_logs_sent_reference, reference)
+                } else {
+                    AppUtils.getString(R.string.help_troubleshooting_logs_sent)
+                }
+                uploadDebugLogsFinishedEvent.postValue(Event(text))
             } else if (state == Core.LogCollectionUploadState.NotDelivered) {
                 logsUploadInProgress.postValue(false)
                 uploadDebugLogsErrorEvent.postValue(Event(true))

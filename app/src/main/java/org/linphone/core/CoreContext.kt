@@ -427,18 +427,9 @@ class CoreContext
             }
 
             if (status == ConfiguringState.Successful) {
-                val accounts = core.accountList
-                if (core.defaultAccount == null && accounts.isNotEmpty()) {
-                    val firstAccount = accounts.firstOrNull()
-                    if (firstAccount != null) {
-                        val sipUri = firstAccount.params.identityAddress?.asStringUriOnly()
-                        Log.w(
-                            "$TAG Default account is null but account list isn't empty, using account [$sipUri] as default"
-                        )
-                        core.defaultAccount = firstAccount
-                    }
-                }
-
+                // No default account check here: the SDK reports Successful before it reads the served config,
+                // which clears and re-creates every account and sets the default from [sip] default_proxy.
+                // onCoreStarted() picks one once the Core is On.
                 provisioningAppliedEvent.postValue(Event(true))
                 corePreferences.firstLaunch = false
                 // The provisioning URI is fetched again at every start, and a served config can change on every
@@ -1050,13 +1041,8 @@ class CoreContext
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, coreThread)
 
-        val accounts = core.accountList
-        if (core.defaultAccount == null && accounts.isNotEmpty()) {
-            Log.e("$TAG No default account set but accounts list not empty!")
-            val firstAccount = accounts.first()
-            core.defaultAccount = firstAccount
-            Log.w("$TAG Set account [${firstAccount?.params?.identityAddress?.asStringUriOnly()}] as default")
-        }
+        // Accounts from the RC file exist before core.start(): calls made while remote provisioning runs need one
+        ensureDefaultAccount(core)
 
         computeUserAgent()
         cleanUpLegacyChatRooms()
@@ -1417,18 +1403,8 @@ class CoreContext
             applyUsDialPlan(account)
         }
 
-        if (core.defaultAccount == null) {
-            val accounts = core.accountList
-            if (accounts.isEmpty()) {
-                Log.w("$TAG Accounts list is currently empty")
-            } else {
-                val firstAccount = accounts.first()
-                Log.w(
-                    "$TAG No default account set but accounts list isn't empty, using first one with identity [${firstAccount.params.identityAddress?.asStringUriOnly()}]"
-                )
-                core.defaultAccount = firstAccount
-            }
-        }
+        // Remote provisioning re-created the accounts and may have left no default (#2589)
+        ensureDefaultAccount(core)
 
         contactsManager.initDirectoryPresenceActive(activityMonitor.isInForeground())
         contactsManager.onCoreStarted(core)
@@ -2230,6 +2206,22 @@ class CoreContext
                 account.params = clone
             }
         }
+    }
+
+    // Without a default account a number typed on the keypad isn't called
+    @WorkerThread
+    private fun ensureDefaultAccount(core: Core) {
+        if (core.defaultAccount != null) return
+        val accounts = core.accountList
+        if (accounts.isEmpty()) {
+            Log.w("$TAG No default account and the accounts list is empty")
+            return
+        }
+        val account = accounts.firstOrNull { it.params.isRegisterEnabled } ?: accounts.first()
+        Log.w(
+            "$TAG No default account set but accounts list isn't empty, using [${account.params.identityAddress?.asStringUriOnly()}]"
+        )
+        core.defaultAccount = account
     }
 
     @WorkerThread

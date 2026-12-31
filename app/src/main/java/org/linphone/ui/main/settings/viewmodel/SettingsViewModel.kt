@@ -907,9 +907,14 @@ class SettingsViewModel
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
             tunnelModeStored = tunnelConfig.mode.ordinal
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
-            val multipath = TunnelMultipathPolicy.parseMode(
-                coreContext.core.config.getString("tunnel", "an_multipath", "off")
-            )
+            // While a provisioning fetch holds [tunnel] an_multipath out of the config, the held value
+            val store = TunnelModeChoiceStore(coreContext.core.config)
+            val multipath = TunnelMultipathPolicy.parseMode(TunnelModeChoice.multipath(store))
+            if (TunnelModeChoice.isMultipathHeld(store)) {
+                Log.i(
+                    "$TAG Tunnel multipath shown from the value held during the provisioning fetch [${TunnelMultipathPolicy.valueOf(multipath)}]"
+                )
+            }
             tunnelMultipathStored = multipath
             tunnelMultipathIndex.postValue(multipath)
         } else {
@@ -934,9 +939,11 @@ class SettingsViewModel
         tunnelMultipathStored = index
         val value = TunnelMultipathPolicy.valueOf(index)
         coreContext.postOnCoreThread { core ->
-            core.config.setString("tunnel", "an_multipath", value)
+            val held = TunnelModeChoice.setMultipath(TunnelModeChoiceStore(core.config), value)
             core.config.sync()
-            Log.i("$TAG Tunnel multipath (keep calls up with mobile data) set to [$value]")
+            Log.i(
+                "$TAG Tunnel multipath (keep calls up with mobile data) set to [$value]${if (held) " (held during the provisioning fetch)" else ""}"
+            )
             coreContext.tunnelMultipath.onModeChanged(core)
         }
     }
@@ -987,9 +994,13 @@ class SettingsViewModel
                 val multipath = TunnelMultipathPolicy.valueOf(
                     tunnelMultipathStored ?: tunnelMultipathIndex.value ?: 0
                 )
-                core.config.setString("tunnel", "an_multipath", multipath)
+                // During a provisioning fetch this changes the held value, not the live key, so it is
+                // neither taken for the server's rollback nor lost when the held value is put back
+                val held = TunnelModeChoice.setMultipath(TunnelModeChoiceStore(core.config), multipath)
                 core.config.sync()
-                Log.i("$TAG Tunnel configuration added into Core, an_multipath=$multipath")
+                Log.i(
+                    "$TAG Tunnel configuration added into Core, an_multipath=$multipath${if (held) " (held during the provisioning fetch)" else ""}"
+                )
             }
         }
     }

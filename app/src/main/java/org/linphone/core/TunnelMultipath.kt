@@ -75,7 +75,8 @@ class TunnelMultipath(context: Context) {
      * the mode at that call start and the tunnel reconnects its first path right then). */
     @WorkerThread
     fun onModeChanged(core: Core) {
-        val value = core.config.getString("tunnel", "an_multipath", "off")
+        // The value Settings stored, also while a provisioning fetch holds the key out of the config
+        val value = TunnelModeChoice.multipath(TunnelModeChoiceStore(core.config)) ?: "off"
         val mode = TunnelMultipathPolicy.parseMode(value)
         val applied = setLibraryMode(mode)
         Log.i("$TAG [tunnel] an_multipath is now [$value]: ${if (applied) "applied to the tunnel library" else "applied by the SDK at the next call"}")

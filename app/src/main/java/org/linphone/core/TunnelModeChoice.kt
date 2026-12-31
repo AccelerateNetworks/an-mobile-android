@@ -31,7 +31,9 @@ package org.linphone.core
  * so while a pick is stored that key is held out of the config during the fetch ([app]
  * an_tunnel_multipath_held), which shows whether the fetch itself sent it. A fetch that sends off
  * drops the pick and keeps the served values. The server can also drop the pick on purpose by
- * sending an empty [app] an_tunnel_mode_user.
+ * sending an empty [app] an_tunnel_mode_user. Settings reads and writes an_multipath through
+ * [multipath] and [setMultipath], so during a fetch it sees and changes the held value, never the
+ * live key.
  *
  * No Android types here, so it can be unit tested.
  */
@@ -84,6 +86,33 @@ object TunnelModeChoice {
     fun remember(store: Store, mode: String) {
         val m = normalize(mode) ?: return
         store.set(APP_SECTION, USER_MODE_KEY, m)
+    }
+
+    /** True while a fetch holds [tunnel] an_multipath out of the config. */
+    fun isMultipathHeld(store: Store): Boolean = store.get(APP_SECTION, HELD_MULTIPATH_KEY) != null
+
+    /**
+     * The [tunnel] an_multipath value as Settings must see it: while a fetch holds the key, the held value
+     * (the live key is missing on purpose then). Null when there is none.
+     */
+    fun multipath(store: Store): String? {
+        val held = store.get(APP_SECTION, HELD_MULTIPATH_KEY) ?: return store.get(TUNNEL_SECTION, MULTIPATH_KEY)
+        return held.takeIf { it != ABSENT }
+    }
+
+    /**
+     * Settings writes [tunnel] an_multipath. While a fetch holds the key, the held value is changed instead
+     * of the live key: the live key then only ever gets what the fetch sent, so a Settings write is never
+     * taken for the rollback, and the value written is the one put back after the fetch. Returns true when
+     * the write went to the held value.
+     */
+    fun setMultipath(store: Store, value: String): Boolean {
+        if (isMultipathHeld(store)) {
+            store.set(APP_SECTION, HELD_MULTIPATH_KEY, value)
+            return true
+        }
+        store.set(TUNNEL_SECTION, MULTIPATH_KEY, value)
+        return false
     }
 
     /**

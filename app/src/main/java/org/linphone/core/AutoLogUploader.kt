@@ -38,6 +38,7 @@ import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.core.tools.Log
 import org.linphone.utils.AutoLogUploadDeferral
 import org.linphone.utils.AutoLogUploadPolicy
+import org.linphone.utils.LogFileTrim
 
 /**
  * Sends the debug logs to our server on its own: a short while after a call ends, and once a day
@@ -269,6 +270,7 @@ class AutoLogUploader(
             done?.invoke(true)
             return
         }
+        trimOversizedLogs(core)
         val bytes = logBytes(core)
         val unmetered = isUnmetered()
         if (!AutoLogUploadPolicy.mayUploadNow(unmetered, bytes)) {
@@ -303,6 +305,7 @@ class AutoLogUploader(
         lateAnswerPossible = false // the next answer is this upload's
         handler.removeCallbacks(manualTimedOut)
         handler.postDelayed(manualTimedOut, UPLOAD_TIMEOUT_MS)
+        trimOversizedLogs(core)
         core.uploadLogCollection()
         return true
     }
@@ -326,6 +329,18 @@ class AutoLogUploader(
         val toCall = waiters.toList()
         waiters.clear()
         toCall.forEach { it.invoke(success) }
+    }
+
+    // Log lines written before the Core started used the SDK's 10 MB default limit (see LogFileTrim)
+    private fun trimOversizedLogs(core: Core) {
+        val dir = core.logCollectionPath?.takeIf { it.isNotEmpty() } ?: context.filesDir.absolutePath
+        val prefix = core.logCollectionPrefix?.takeIf { it.isNotEmpty() } ?: "linphone"
+        try {
+            val removed = LogFileTrim.trimOversized(File(dir), prefix, AutoLogUploadPolicy.MAX_LOG_FILE_BYTES.toLong())
+            if (removed > 0) Log.i("$TAG Cut $removed bytes of old log lines written before the size limit applied")
+        } catch (e: Exception) {
+            Log.w("$TAG Could not trim the log files: $e")
+        }
     }
 
     private fun logBytes(core: Core): Long {

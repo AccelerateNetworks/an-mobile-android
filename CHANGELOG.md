@@ -10,6 +10,36 @@ Group changes to describe their impact on the project, as follows:
     Fixed for any bug fixes.
     Security to invite users to upgrade in case of vulnerabilities.
 
+## [6.2.13] - 2026-12-22
+
+### Added
+
+- Added slide in/out animations for child fragments when device is in sw600dp-land
+
+### Changed
+
+- Never advertise call as video on Samsung devices in Telecom Manager to workaround various issues
+- Prevent a child fragment from being re-opened when it's already visible
+
+### Fixed
+
+- Fixed item in list still highlighted after closing child fragment if it was done before it was fully opened
+
+## [6.2.12] - 2026-12-11
+
+### Added
+- Added developer setting to turn off TelecomManager APIs
+
+### Changed
+- Moved vu-meter setting from developer to calls
+- IMDN / emoji reactions bottom sheet can be expanded to take full height
+
+### Fixed
+- Prevent main activity from being reachable when no account has been configured yet
+- Use first available account as default if none has been configured in the RC file
+- Do not trigger account removed/added callbacks during remote provisioning
+- Fixed clicking on chat message notification not always opening conversation
+
 ## [6.2.11] - 2026-11-27
 
 ### Added

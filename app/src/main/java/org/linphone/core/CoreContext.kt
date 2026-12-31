@@ -484,9 +484,13 @@ class CoreContext
             )
             tunnelMultipath.onCallStateChanged(core)
             callAssist.onCallStateChanged(call, currentState)
+            if (currentState == Call.State.End || currentState == Call.State.Error) {
+                networkMonitor?.onCallEnding(call.callLog.callId.orEmpty())
+            }
             if (currentState == Call.State.Released) {
                 OutgoingAudioRoutePolicy.forget(call.callLog.callId)
                 autoLogUploader.onCallReleased(core)
+                networkMonitor?.onCallReleased(call.callLog.callId.orEmpty())
                 if (core.callsNb == 0) networkMonitor?.onLastCallEnded()
             }
             when (currentState) {

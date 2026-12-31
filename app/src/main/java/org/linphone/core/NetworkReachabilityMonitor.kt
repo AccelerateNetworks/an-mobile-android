@@ -40,7 +40,8 @@ import org.linphone.core.tools.Log
  * Here the default network counts as usable when Android says it has internet and the app isn't blocked
  * from using it. Losing the network only takes effect after a short wait, and not at all while a call is
  * ringing or in progress unless the network itself is gone. A change of default network resets the
- * transports (unreachable then reachable) like the SDK does.
+ * transports (unreachable then reachable) like the SDK does, except right after a hang-up while the old
+ * network is still up: the reset waits for the BYE (see [HangUpNetworkHold]).
  */
 class NetworkReachabilityMonitor(
     private val context: Context,
@@ -73,6 +74,8 @@ class NetworkReachabilityMonitor(
     private var pushGraceUntil = 0L
     private val applyDown = Runnable { apply(force = true) }
     private val graceEnded = Runnable { apply() }
+    private val hangUpHold = HangUpNetworkHold()
+    private val hangUpHoldEnded = Runnable { apply() }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -90,7 +93,7 @@ class NetworkReachabilityMonitor(
                 capabilities = null
                 blocked = false
             }
-            apply(networkGone = true)
+            apply(lost = network)
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
@@ -143,6 +146,8 @@ class NetworkReachabilityMonitor(
         if (!registered) return
         handler.removeCallbacks(applyDown)
         handler.removeCallbacks(graceEnded)
+        handler.removeCallbacks(hangUpHoldEnded)
+        hangUpHold.clear()
         try {
             connectivityManager.unregisterNetworkCallback(callback)
         } catch (e: IllegalArgumentException) {
@@ -173,7 +178,21 @@ class NetworkReachabilityMonitor(
         applyDns()
         reportedReachable = null
         reportedNetwork = null
+        // a restart ends every call
+        hangUpHold.clear()
         apply(force = true)
+    }
+
+    // A call reached End or Error: the SDK no longer counts it, but its BYE may still be on the way
+    @WorkerThread
+    fun onCallEnding(callId: String) {
+        hangUpHold.onCallEnding(callId, android.os.SystemClock.elapsedRealtime())
+    }
+
+    // A call reached Released: its BYE transaction is over, a reset waiting for it can happen now
+    @WorkerThread
+    fun onCallReleased(callId: String) {
+        if (hangUpHold.onCallReleased(callId) && registered) apply()
     }
 
     // The last call ended: a state kept only because a call was in progress is applied now
@@ -223,13 +242,31 @@ class NetworkReachabilityMonitor(
         core.setDnsServersApp(dnsServers.toTypedArray())
     }
 
+    // While a call is hanging up on the network the Core still uses, a reset or "down" waits for its BYE
     @WorkerThread
-    private fun apply(force: Boolean = false, networkGone: Boolean = false) {
+    private fun holdForHangUp(what: String, lost: Network?): Boolean {
+        val old = reportedNetwork ?: return false
+        if (reportedReachable != true) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        val oldNetworkUp = old != lost && connectivityManager.getNetworkCapabilities(old) != null
+        val until = hangUpHold.holdUntil(now, core.callsNb, oldNetworkUp)
+        if (until <= now) return false
+        Log.w("$TAG $what, but a call is hanging up on [$old] which is still up: waiting up to ${until - now}ms for its BYE")
+        handler.postDelayed(hangUpHoldEnded, until - now)
+        return true
+    }
+
+    @WorkerThread
+    private fun apply(force: Boolean = false, lost: Network? = null) {
         handler.removeCallbacks(applyDown)
+        handler.removeCallbacks(hangUpHoldEnded)
+        val networkGone = lost != null
         val reachable = usable()
 
         if (reachable) {
             if (reportedReachable == true && reportedNetwork != null && reportedNetwork != network) {
+                // keeps reportedNetwork, so the reset happens when the hold ends
+                if (holdForHangUp("Default network changed from [$reportedNetwork] to [$network]", lost)) return
                 Log.i("$TAG Default network changed from [$reportedNetwork] to [$network], resetting transports")
                 // the reset makes the SDK drop the presence dialogs without an Expires 0: end them first, while the
                 // old connection may still carry it
@@ -249,6 +286,7 @@ class NetworkReachabilityMonitor(
             Log.w("$TAG Network looks unusable but a call is in progress on [$network], keeping it")
             return
         }
+        if (holdForHangUp("Network looks unusable", lost)) return
         if (!force && reportedReachable != null) {
             Log.w("$TAG Network looks unusable, telling the Core in ${DOWN_DELAY_MS}ms unless it recovers")
             handler.postDelayed(applyDown, DOWN_DELAY_MS)

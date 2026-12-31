@@ -483,6 +483,7 @@ class CoreContext
                 "$TAG Call [${call.remoteAddress.asStringUriOnly()}] state changed [$currentState]"
             )
             tunnelMultipath.onCallStateChanged(core)
+            updateBackgroundIterateSchedule(core)
             callAssist.onCallStateChanged(call, currentState)
             if (currentState == Call.State.End || currentState == Call.State.Error) {
                 networkMonitor?.onCallEnding(call.callLog.callId.orEmpty())
@@ -492,6 +493,7 @@ class CoreContext
                 autoLogUploader.onCallReleased(core)
                 networkMonitor?.onCallReleased(call.callLog.callId.orEmpty())
                 if (core.callsNb == 0) networkMonitor?.onLastCallEnded()
+                updateBackgroundIterateSchedule(core)
             }
             when (currentState) {
                 Call.State.IncomingReceived -> {
@@ -1600,6 +1602,22 @@ class CoreContext
     // foreground, the subscriptions are then dropped without an unsubscribe, so it pauses at once (PresencePausePolicy)
     private val directoryPresenceBackgroundGraceMs = 60_000L
     private var directoryPresencePauseGeneration = 0
+
+    // While any call exists, core.iterate() runs as often in the background as in the foreground.
+    // At the 500 ms background rate the SIP stack fell behind a burst of NOTIFYs during a ringing call
+    // and handled the caller's CANCEL ~20 s late, so the phone kept ringing a call that was gone.
+    // The SDK reads this value when the app goes to the background and when its post-push fast mode ends.
+    private var backgroundIterateDefaultMs = 0
+
+    @WorkerThread
+    private fun updateBackgroundIterateSchedule(core: Core) {
+        if (backgroundIterateDefaultMs == 0) backgroundIterateDefaultMs = core.autoIterateBackgroundSchedule
+        val wanted = if (core.callsNb > 0) core.autoIterateForegroundSchedule else backgroundIterateDefaultMs
+        if (wanted > 0 && core.autoIterateBackgroundSchedule != wanted) {
+            Log.i("$TAG Background core.iterate() schedule set to $wanted ms (${core.callsNb} call(s))")
+            core.autoIterateBackgroundSchedule = wanted
+        }
+    }
 
     @UiThread
     fun onBackground() {

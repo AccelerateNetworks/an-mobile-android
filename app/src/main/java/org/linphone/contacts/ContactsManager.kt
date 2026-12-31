@@ -1441,7 +1441,8 @@ fun Friend.getListOfSipAddressesAndPhoneNumbers(
             listener,
             false,
             label,
-            presenceAddress != null
+            presenceAddress != null,
+            if (corePreferences.showSipDetails) address.asStringUriOnly() else ""
         )
         addressesAndNumbers.add(data)
     }

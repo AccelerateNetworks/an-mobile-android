@@ -151,6 +151,7 @@ class ContactsListViewModel
     init {
         fetchInProgress.value = true
         showFavourites.value = corePreferences.showFavoriteContacts
+        // AN: raw hide_sip_addresses on purpose, this is the contacts filter menu, not a SIP address on screen
         showFilter.value = !corePreferences.hidePhoneNumbers && !corePreferences.hideSipAddresses
         disableAddContact.value = corePreferences.disableAddContact
         isListFiltered.value = false

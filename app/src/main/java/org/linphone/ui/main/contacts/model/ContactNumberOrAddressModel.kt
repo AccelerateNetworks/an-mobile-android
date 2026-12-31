@@ -35,7 +35,9 @@ class ContactNumberOrAddressModel
     private val listener: ContactNumberOrAddressClickListener,
     val isSip: Boolean = true,
     val label: String = "",
-    val hasPresence: Boolean = true
+    val hasPresence: Boolean = true,
+    // AN: SIP URI shown under a phone number when [ui] show_sip_details is on, empty otherwise
+    val sipDetail: String = ""
 ) {
     val selected = MutableLiveData<Boolean>()
 

@@ -583,7 +583,7 @@ class CurrentCallViewModel
         refreshKeyguardLockedStatus()
 
         coreContext.postOnCoreThread { core ->
-            hideSipAddresses.postValue(corePreferences.hideSipAddresses)
+            hideSipAddresses.postValue(corePreferences.effectiveHideSipAddresses)
             coreContext.contactsManager.addListener(contactsListener)
 
             core.addListener(coreListener)
@@ -1352,11 +1352,14 @@ class CurrentCallViewModel
         }
 
         val subtitle = if (conferenceInfo != null) {
-            if (corePreferences.hideSipAddresses) "" else LinphoneUtils.getDisplayAddress(address)
-        } else if (corePreferences.hideSipAddresses) {
+            if (corePreferences.effectiveHideSipAddresses) "" else LinphoneUtils.getDisplayAddress(address)
+        } else if (corePreferences.effectiveHideSipAddresses) {
             org.linphone.utils.PhoneNumberDisplayFormatter
                 .subtitleUnderName(model.contactName, address.asStringUriOnly())
                 .orEmpty()
+        } else if (corePreferences.showSipDetails) {
+            // AN: Advanced "Show SIP addresses and call details": the address of this call, transport param included
+            call.remoteAddress.asStringUriOnly()
         } else {
             LinphoneUtils.getDisplayAddress(address)
         }

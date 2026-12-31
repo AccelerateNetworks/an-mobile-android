@@ -31,6 +31,7 @@ import org.linphone.core.CallStats
 import org.linphone.core.MediaDirection
 import org.linphone.core.StreamType
 import org.linphone.utils.AppUtils
+import org.linphone.utils.SipDetailsPolicy
 
 class CallStatsModel
     @UiThread
@@ -58,8 +59,17 @@ class CallStatsModel
 
     val showAdvancedStats = MutableLiveData<Boolean>()
 
+    // AN: Advanced "Show SIP addresses and call details" rows, only shown when [ui] show_sip_details is on
+    val showSipDetails = MutableLiveData<Boolean>()
+    val transport = MutableLiveData<String>()
+    val mediaEncryption = MutableLiveData<String>()
+    val remoteUserAgent = MutableLiveData<String>()
+    val callId = MutableLiveData<String>()
+    val jitter = MutableLiveData<String>()
+
     init {
-        showAdvancedStats.postValue(corePreferences.showAdvancedCallStats)
+        showAdvancedStats.postValue(corePreferences.effectiveShowAdvancedCallStats)
+        showSipDetails.postValue(corePreferences.showSipDetails)
     }
 
     @WorkerThread
@@ -79,6 +89,10 @@ class CallStatsModel
 
         when (stats.type) {
             StreamType.Audio -> {
+                if (corePreferences.showSipDetails) {
+                    updateSipDetails(call, stats)
+                }
+
                 val payloadType = call.currentParams.usedAudioPayloadType
                 val clockRate = (payloadType?.clockRate ?: 0) / 1000
                 val codecLabel = AppUtils.getFormattedString(
@@ -201,5 +215,44 @@ class CallStatsModel
             }
             else -> {}
         }
+    }
+
+    @WorkerThread
+    private fun updateSipDetails(call: Call, stats: CallStats) {
+        val tunnel = call.core.tunnel
+        val viaTunnel = tunnel != null && tunnel.activated && tunnel.isSipEnabled
+        val account = call.params.account ?: call.core.defaultAccount
+        transport.postValue(
+            AppUtils.getFormattedString(
+                R.string.call_stats_transport_label,
+                SipDetailsPolicy.transportLabel(account?.transport?.name, viaTunnel)
+            )
+        )
+        mediaEncryption.postValue(
+            AppUtils.getFormattedString(
+                R.string.call_stats_media_encryption_label,
+                SipDetailsPolicy.mediaEncryptionLabel(call.currentParams.mediaEncryption.name)
+            )
+        )
+        remoteUserAgent.postValue(
+            AppUtils.getFormattedString(
+                R.string.call_stats_remote_user_agent_label,
+                SipDetailsPolicy.valueOrDash(call.remoteUserAgent)
+            )
+        )
+        callId.postValue(
+            AppUtils.getFormattedString(
+                R.string.call_stats_call_id_label,
+                SipDetailsPolicy.valueOrDash(call.callLog.callId)
+            )
+        )
+        val uploadJitter = SipDetailsPolicy.jitterMs(stats.senderInterarrivalJitter)
+        val downloadJitter = SipDetailsPolicy.jitterMs(stats.receiverInterarrivalJitter)
+        jitter.postValue(
+            AppUtils.getFormattedString(
+                R.string.call_stats_jitter_label,
+                "↑ $uploadJitter ↓ $downloadJitter"
+            )
+        )
     }
 }

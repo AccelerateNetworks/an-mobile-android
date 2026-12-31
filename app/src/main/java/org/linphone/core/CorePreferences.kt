@@ -300,6 +300,28 @@ class CorePreferences
             config.setBool("ui", "show_advanced_call_stats", value)
         }
 
+    // AN: Settings > Advanced "Show SIP addresses and call details" (shared spec sip-address-display.md).
+    // A user choice: provisioning never writes it, so a fetch never resets it.
+    @get:AnyThread @set:WorkerThread
+    var showSipDetails: Boolean
+        get() = config.getBool("ui", "show_sip_details", false)
+        set(value) {
+            config.setBool("ui", "show_sip_details", value)
+        }
+
+    // What the UI uses: hide_sip_addresses AND NOT show_sip_details (SipDetailsPolicy)
+    @get:AnyThread
+    val effectiveHideSipAddresses: Boolean
+        get() = org.linphone.utils.SipDetailsPolicy.hideSipAddresses(hideSipAddresses, showSipDetails)
+
+    @get:AnyThread
+    val effectiveOnlyDisplaySipUriUsername: Boolean
+        get() = org.linphone.utils.SipDetailsPolicy.onlyDisplaySipUriUsername(onlyDisplaySipUriUsername, showSipDetails)
+
+    @get:AnyThread
+    val effectiveShowAdvancedCallStats: Boolean
+        get() = org.linphone.utils.SipDetailsPolicy.showAdvancedCallStats(showAdvancedCallStats, showSipDetails)
+
     @get:AnyThread @set:WorkerThread
     var useProximitySensor: Boolean
         get() = config.getBool("ui", "use_proximity_sensor", true)

@@ -95,7 +95,7 @@ class ContactNewOrEditViewModel
     private val sipAddressesLinkedToPresence = arrayListOf<String>()
 
     init {
-        hideSipAddresses.postValue(corePreferences.hideSipAddresses)
+        hideSipAddresses.postValue(corePreferences.effectiveHideSipAddresses)
     }
 
     @UiThread

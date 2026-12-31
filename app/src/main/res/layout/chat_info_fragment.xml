@@ -159,6 +159,23 @@
                         app:layout_constraintTop_toTopOf="@id/title" />
 
                     <androidx.appcompat.widget.AppCompatTextView
+                        style="@style/default_text_style"
+                        android:id="@+id/formatted_number"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:text="@{viewModel.formattedSubtitle, default=`(206) 555-1234`}"
+                        android:textColor="?attr/color_main2_800"
+                        android:textSize="14sp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:visibility="@{viewModel.showSipDetails &amp;&amp; !viewModel.isGroup &amp;&amp; !viewModel.formattedSubtitle.empty ? View.VISIBLE : View.GONE, default=gone}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/title" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
                         android:id="@+id/address"
                         style="@style/default_text_style"
                         android:onClick="@{copySipUriClickListener}"
@@ -177,7 +194,7 @@
                         app:drawableTint="?attr/color_main2_600"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/title" />
+                        app:layout_constraintTop_toBottomOf="@id/formatted_number" />
 
                     <androidx.appcompat.widget.AppCompatTextView
                         android:id="@+id/peer_address"

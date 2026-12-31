@@ -128,6 +128,23 @@
 
                         <androidx.appcompat.widget.AppCompatTextView
                             style="@style/default_text_style"
+                            android:id="@+id/formatted_number"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginEnd="16dp"
+                            android:text="@{viewModel.callLogModel.formattedSubtitle, default=`(206) 555-1234`}"
+                            android:textColor="?attr/color_main2_800"
+                            android:textSize="14sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:visibility="@{viewModel.showSipDetails &amp;&amp; !viewModel.isConferenceCallLog &amp;&amp; !viewModel.callLogModel.formattedSubtitle.empty ? View.VISIBLE : View.GONE, default=gone}"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toBottomOf="@id/name" />
+
+                        <androidx.appcompat.widget.AppCompatTextView
+                            style="@style/default_text_style"
                             android:id="@+id/address"
                             android:onClick="@{copyPeerSipUriClickListener}"
                             android:layout_width="wrap_content"
@@ -145,7 +162,7 @@
                             app:drawableTint="?attr/color_main2_600"
                             app:layout_constraintEnd_toEndOf="parent"
                             app:layout_constraintStart_toStartOf="parent"
-                            app:layout_constraintTop_toBottomOf="@id/name" />
+                            app:layout_constraintTop_toBottomOf="@id/formatted_number" />
 
                         <androidx.appcompat.widget.AppCompatTextView
                             style="@style/default_text_style_300"

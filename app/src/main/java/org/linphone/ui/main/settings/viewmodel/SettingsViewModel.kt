@@ -252,6 +252,9 @@ class SettingsViewModel
     val autoLogUpload = MutableLiveData<Boolean>()
 
     val callAssist = MutableLiveData<Boolean>()
+
+    // AN: [ui] show_sip_details, "Show SIP addresses and call details"
+    val showSipDetails = MutableLiveData<Boolean>()
     val useSmffForCallRecording = MutableLiveData<Boolean>()
 
     val deviceName = MutableLiveData<String>()
@@ -421,6 +424,7 @@ class SettingsViewModel
             autoLogUploadAvailable.postValue(core.config.getBool("app", "auto_log_upload", false))
             autoLogUpload.postValue(!corePreferences.autoLogUploadUserDisabled)
             callAssist.postValue(corePreferences.callAssist)
+            showSipDetails.postValue(corePreferences.showSipDetails)
 
             deviceName.postValue(corePreferences.deviceName)
             remoteProvisioningUrl.postValue(core.provisioningUri)
@@ -981,6 +985,16 @@ class SettingsViewModel
         coreContext.postOnCoreThread {
             corePreferences.callAssist = newValue
             callAssist.postValue(newValue)
+        }
+    }
+
+    @UiThread
+    fun toggleShowSipDetails() {
+        val newValue = showSipDetails.value == false
+
+        coreContext.postOnCoreThread {
+            corePreferences.showSipDetails = newValue
+            showSipDetails.postValue(newValue)
         }
     }
 

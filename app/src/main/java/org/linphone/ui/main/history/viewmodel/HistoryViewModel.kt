@@ -65,6 +65,9 @@ class HistoryViewModel
 
     val hideSipAddresses = MutableLiveData<Boolean>()
 
+    // AN: [ui] show_sip_details, the formatted number stays above the SIP URI
+    val showSipDetails = MutableLiveData<Boolean>()
+
     val callLogFoundEvent = MutableLiveData<Event<Boolean>>()
 
     val goToMeetingConversationEvent: MutableLiveData<Event<String>> by lazy {
@@ -145,7 +148,8 @@ class HistoryViewModel
             coreContext.historySync.addListener(historyImportListener)
             chatDisabled.postValue(corePreferences.disableChat)
             videoCallDisabled.postValue(!core.isVideoEnabled)
-            hideSipAddresses.postValue(corePreferences.hideSipAddresses)
+            hideSipAddresses.postValue(corePreferences.effectiveHideSipAddresses)
+            showSipDetails.postValue(corePreferences.showSipDetails)
         }
     }
 

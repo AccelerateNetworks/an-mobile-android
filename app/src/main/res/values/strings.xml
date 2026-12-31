@@ -49,6 +49,8 @@
     <!-- Common words -->
     <string name="sip_address">SIP address</string>
     <string name="device_id">Device ID</string>
+    <string name="account_sip_details_proxy">Proxy</string>
+    <string name="account_sip_details_registration">Registration</string>
     <string name="sip_address_display_name">Display name</string>
     <string name="sip_address_domain">Domain</string>
     <string name="username">Username</string>
@@ -381,6 +383,7 @@
     <string name="settings_advanced_keep_alive_service_title">Keep app alive using Service</string>
     <string name="settings_advanced_auto_log_upload_title">Send diagnostic logs automatically</string>
     <string name="settings_advanced_call_assist_title">Call assist in calls (beta)</string>
+    <string name="settings_advanced_show_sip_details_title">Show SIP addresses and call details</string>
     <string name="settings_advanced_device_id">Device ID</string>
     <string name="settings_advanced_device_id_hint">Alpha-numerical characters only</string>
     <string name="settings_advanced_upload_server_url">File sharing server URL</string>
@@ -900,6 +903,12 @@
     <string name="call_stats_bandwidth_label">Bandwidth: %s</string>
     <string name="call_stats_loss_rate_label">Loss rate: %s</string>
     <string name="call_stats_jitter_buffer_label">Jitter buffer: %s</string>
+    <string name="call_stats_jitter_label">Jitter: %s</string>
+    <string name="call_stats_sip_details_title">Call</string>
+    <string name="call_stats_transport_label">Transport: %s</string>
+    <string name="call_stats_media_encryption_label">Media encryption: %s</string>
+    <string name="call_stats_remote_user_agent_label">Remote user agent: %s</string>
+    <string name="call_stats_call_id_label">Call-ID: %s</string>
     <string name="call_stats_ice_label">ICE: %s</string>
     <string name="call_stats_ip_family_label">IP Family: %s</string>
     <string name="call_stats_video_title">Video</string>

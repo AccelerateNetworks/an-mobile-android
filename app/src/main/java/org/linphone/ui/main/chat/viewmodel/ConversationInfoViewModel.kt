@@ -59,6 +59,9 @@ class ConversationInfoViewModel
 
     val hideSipAddresses = MutableLiveData<Boolean>()
 
+    // AN: [ui] show_sip_details, the formatted number stays above the SIP URI
+    val showSipDetails = MutableLiveData<Boolean>()
+
     val isEndToEndEncrypted = MutableLiveData<Boolean>()
 
     val subject = MutableLiveData<String>()
@@ -230,7 +233,8 @@ class ConversationInfoViewModel
         disableAddContact.value = corePreferences.disableAddContact
 
         coreContext.postOnCoreThread {
-            hideSipAddresses.postValue(corePreferences.hideSipAddresses)
+            hideSipAddresses.postValue(corePreferences.effectiveHideSipAddresses)
+            showSipDetails.postValue(corePreferences.showSipDetails)
             coreContext.contactsManager.addListener(contactsListener)
         }
     }

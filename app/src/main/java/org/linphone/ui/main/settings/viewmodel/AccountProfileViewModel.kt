@@ -84,6 +84,11 @@ class AccountProfileViewModel
 
     val hideSipAddresses = MutableLiveData<Boolean>()
 
+    // AN: [ui] show_sip_details, proxy and registration state rows
+    val showSipDetails = MutableLiveData<Boolean>()
+
+    val proxyAddress = MutableLiveData<String>()
+
     val deviceId = MutableLiveData<String>()
 
     val showDeviceId = MutableLiveData<Boolean>()
@@ -177,7 +182,8 @@ class AccountProfileViewModel
 
         coreContext.postOnCoreThread {
             hideAccountSettings.postValue(corePreferences.hideAccountSettings)
-            hideSipAddresses.postValue(corePreferences.hideSipAddresses)
+            hideSipAddresses.postValue(corePreferences.effectiveHideSipAddresses)
+            showSipDetails.postValue(corePreferences.showSipDetails)
             dialPlansLabelList.add("") // To allow removing selected dial plan
 
             val dialPlans = Factory.instance().dialPlans.toList()
@@ -213,6 +219,11 @@ class AccountProfileViewModel
                 registerEnabled.postValue(account.params.isRegisterEnabled)
 
                 sipAddress.postValue(account.params.identityAddress?.asStringUriOnly())
+                if (corePreferences.showSipDetails) {
+                    proxyAddress.postValue(
+                        org.linphone.utils.SipDetailsPolicy.valueOrDash(account.params.serverAddress?.asStringUriOnly())
+                    )
+                }
                 displayName.postValue(account.params.identityAddress?.displayName)
                 showDeviceId.postValue(false)
 

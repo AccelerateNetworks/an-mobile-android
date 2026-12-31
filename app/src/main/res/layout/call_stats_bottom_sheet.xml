@@ -33,6 +33,78 @@
             app:layout_constraintEnd_toEndOf="parent" />
 
         <LinearLayout
+            android:id="@+id/sip_details"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="20dp"
+            android:layout_marginEnd="20dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/shape_squircle_gray_600_background"
+            android:visibility="@{model.showSipDetails ? View.VISIBLE : View.GONE, default=gone}"
+            app:layout_constraintTop_toBottomOf="@id/call_stats_handle"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            android:orientation="vertical">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style_700"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/call_stats_sip_details_title"
+                android:textSize="12sp"
+                android:textColor="@color/bc_white"
+                android:gravity="center" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@{model.transport}"
+                android:textColor="@color/bc_white"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:gravity="center" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@{model.mediaEncryption}"
+                android:textColor="@color/bc_white"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:gravity="center" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@{model.remoteUserAgent}"
+                android:textColor="@color/bc_white"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:gravity="center" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
+                android:text="@{model.callId}"
+                android:textColor="@color/bc_white"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textIsSelectable="true"
+                android:gravity="center" />
+
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/audio_stats"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -41,7 +113,7 @@
             android:layout_marginTop="10dp"
             android:layout_marginBottom="20dp"
             android:background="@drawable/shape_squircle_gray_600_background"
-            app:layout_constraintTop_toBottomOf="@id/call_stats_handle"
+            app:layout_constraintTop_toBottomOf="@id/sip_details"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintBottom_toTopOf="@id/video_stats"
@@ -110,6 +182,18 @@
                 android:layout_marginTop="10dp"
                 android:text="@{model.lossRate, default=@string/call_stats_loss_rate_label}"
                 android:textColor="@color/bc_white"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:gravity="center" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                style="@style/default_text_style"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@{model.jitter}"
+                android:textColor="@color/bc_white"
+                android:visibility="@{model.showSipDetails ? View.VISIBLE : View.GONE, default=gone}"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:gravity="center" />

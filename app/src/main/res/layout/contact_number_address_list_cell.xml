@@ -47,6 +47,22 @@
             app:layout_constraintEnd_toStartOf="@id/call"
             app:layout_constraintTop_toBottomOf="@id/header"/>
 
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/default_text_style"
+            android:id="@+id/sip_detail"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
+            android:text="@{model.sipDetail, default=`sip:+12065551234@sip.example.org`}"
+            android:textSize="12sp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:visibility="@{model.sipDetail.empty ? View.GONE : View.VISIBLE, default=gone}"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/call"
+            app:layout_constraintTop_toBottomOf="@id/number_or_address"/>
+
         <ImageView
             android:id="@+id/call"
             android:layout_width="wrap_content"

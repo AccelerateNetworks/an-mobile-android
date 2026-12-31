@@ -276,11 +276,15 @@ class LinphoneUtils {
         @WorkerThread
         fun getDisplayAddress(address: Address): String {
             val username = address.username
-            if (corePreferences.hideSipAddresses && !username.isNullOrEmpty()) {
+            if (corePreferences.effectiveHideSipAddresses && !username.isNullOrEmpty()) {
                 // AN: never show a full SIP URI when they are hidden, only the formatted number/extension (#25)
                 return PhoneNumberDisplayFormatter.formatForDisplay(username)
             }
-            if (!corePreferences.onlyDisplaySipUriUsername || username.isNullOrEmpty()) {
+            if (corePreferences.showSipDetails) {
+                // AN: Advanced "Show SIP addresses and call details": the full URI, params (transport) included
+                return address.asStringUriOnly()
+            }
+            if (!corePreferences.effectiveOnlyDisplaySipUriUsername || username.isNullOrEmpty()) {
                 return getAddressAsCleanStringUriOnly(address)
             }
             val homeDomain = getDefaultAccount()?.params?.domain
@@ -312,7 +316,9 @@ class LinphoneUtils {
                 }
             }
 
-            // Do not return an empty display name
+            // Do not return an empty display name.
+            // AN: names stay formatted on the raw hide_sip_addresses even with show_sip_details on: the
+            // toggle only adds the SIP URI below them, it never turns (206) 555-1234 back into 12065551234
             return if (displayName.isNullOrEmpty()) {
                 val username = address.username
                 if (!username.isNullOrEmpty() && corePreferences.hideSipAddresses) {

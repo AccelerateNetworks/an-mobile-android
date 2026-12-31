@@ -94,9 +94,10 @@ class DebugFragment : GenericMainFragment() {
         }
 
         viewModel.uploadDebugLogsFinishedEvent.observe(viewLifecycleOwner) {
-            it.consume { url ->
+            // A short "sent, reference ..." text: never the upload URL, its query holds the upload token
+            it.consume { text ->
                 if (requireActivity() is AssistantActivity) {
-                    AppUtils.copyToClipboard(requireContext(), "Logs upload URL", url)
+                    AppUtils.copyToClipboard(requireContext(), "Logs reference", text)
                     return@consume
                 }
 
@@ -111,7 +112,7 @@ class DebugFragment : GenericMainFragment() {
                     )
                 )
                 intent.putExtra(Intent.EXTRA_SUBJECT, "$appName Logs")
-                intent.putExtra(Intent.EXTRA_TEXT, url)
+                intent.putExtra(Intent.EXTRA_TEXT, text)
                 intent.type = "text/plain"
 
                 try {

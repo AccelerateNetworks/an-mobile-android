@@ -57,7 +57,9 @@ class AutoLogUploader(
 
         const val WORK_DAILY = "auto-log-upload-daily"
         const val WORK_UNMETERED = "auto-log-upload-unmetered"
+        const val WORK_AFTER_CALL = "auto-log-upload-after-call"
         const val KEY_DAILY = "daily"
+        const val KEY_REASON = "reason"
     }
 
     private var core: Core? = null
@@ -189,6 +191,7 @@ class AutoLogUploader(
         if (!isEnabled(core)) {
             workManager.cancelUniqueWork(WORK_DAILY)
             workManager.cancelUniqueWork(WORK_UNMETERED)
+            workManager.cancelUniqueWork(WORK_AFTER_CALL)
             return
         }
         val daily = PeriodicWorkRequestBuilder<AutoLogUploadWorker>(1, TimeUnit.DAYS)
@@ -198,24 +201,34 @@ class AutoLogUploader(
         workManager.enqueueUniquePeriodicWork(WORK_DAILY, ExistingPeriodicWorkPolicy.KEEP, daily)
     }
 
-    /** A call was released: upload once all calls are over and things settled. */
+    /**
+     * A call was released: upload once all calls are over and things settled. A WorkManager job, not a
+     * timer here: the app is often frozen in the background within seconds of a call, and a frozen timer
+     * fires on the next thaw, usually the push of the next call. The job keeps the process up while it runs
+     * and goes through the same checks as every automatic upload.
+     */
     @WorkerThread
     fun onCallReleased(core: Core) {
         val calls = core.callsNb
         deferral.onCallEnded(calls)
-        if (!isEnabled(core)) return
-        if (calls == 0) {
-            Log.i("$TAG Last call released, uploading in ${AutoLogUploadDeferral.CALL_SETTLE_MS / 1000} s unless something else happens")
-        }
-        deferral.defer("call ended", calls, null)
+        if (calls > 0 || !isEnabled(core)) return
+        Log.i("$TAG Last call released, uploading in ${AutoLogUploadDeferral.CALL_SETTLE_MS / 1000} s unless something else happens")
+        val afterCall = OneTimeWorkRequestBuilder<AutoLogUploadWorker>()
+            .setInitialDelay(AutoLogUploadDeferral.CALL_SETTLE_MS, TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(Data.Builder().putString(KEY_REASON, "call ended").build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_AFTER_CALL, ExistingWorkPolicy.REPLACE, afterCall)
     }
 
     /**
      * Uploads now if allowed on this network, otherwise leaves it to a job that waits for an unmetered
-     * network. [done] gets false only when an upload was tried and failed.
+     * network. [requestDone] gets false only when an upload was tried and failed.
      */
     @WorkerThread
-    fun uploadIfAllowed(core: Core, reason: String, done: ((Boolean) -> Unit)?) {
+    fun uploadIfAllowed(core: Core, requestReason: String, requestDone: ((Boolean) -> Unit)?) {
+        var reason = requestReason
+        var done = requestDone
         if (!isEnabled(core)) {
             done?.invoke(true)
             return
@@ -229,6 +242,17 @@ class AutoLogUploader(
             }
             deferral.defer(reason, core.callsNb, done)
             return
+        }
+        // Anything deferred earlier goes with this one (the same logs)
+        deferral.takePending()?.let { pending ->
+            if (!pending.reason.split(" + ").contains(reason)) reason = "$reason + ${pending.reason}"
+            val mine = done
+            done = pending.done?.let { theirs ->
+                { ok: Boolean ->
+                    mine?.invoke(ok)
+                    theirs(ok)
+                }
+            } ?: mine
         }
         if (manualInFlight) {
             Log.i("$TAG Logs are being sent from Help, not uploading ($reason)")

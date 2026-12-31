@@ -21,15 +21,16 @@ package org.linphone.utils
 
 /**
  * Keeps automatic log uploads away from calls. An upload waits:
- * - while any call exists (ringing, early media, outgoing, connected, paused...), until the last one ends;
- * - [callSettleMs] after the last call ended;
+ * - while any call exists (ringing, early media, outgoing, connected, paused...);
+ * - [callSettleMs] after the last call ended (the caller asks again then, see [onCallEnded]);
  * - [wakeQuietMs] after the app woke up: Core start, a push, or the process coming back from a freeze
  *   (seen as one of our timers running far later than asked), because an incoming call's INVITE
  *   follows its push by a few seconds.
  *
- * A deferred upload stays pending and runs by itself once allowed ([onDue] gets its reason and the
- * callers' callbacks). Callers waiting on a timer keep waiting (the WorkManager job stays alive meanwhile);
- * once a call holds it up they get true at once and the upload runs later in this process.
+ * A deferred upload stays pending and runs by itself once its timer allows it ([onDue] gets its reason
+ * and the callers' callbacks), or goes with the next upload that starts ([takePending]). Callers waiting
+ * on a timer keep waiting (the WorkManager job stays alive meanwhile); once a call holds it up they get
+ * true at once and the upload goes with the request that follows the call.
  *
  * Not thread safe: use from the Core thread only. [clock] must keep counting in deep sleep
  * (SystemClock.elapsedRealtime).
@@ -56,9 +57,16 @@ class AutoLogUploadDeferral(
         // (often a push for a call) just woke it
         const val LATE_TIMER_MS = 5_000L
 
+        // A WorkManager job can be let run by the very push that thaws the app for a call: the job waits
+        // this long before asking, so that push reaches the Core (and [onWake]) first
+        const val JOB_START_DELAY_MS = 3_000L
+
         /** [waitMs]: a call exists, wait for the last one to end. */
         const val WAIT_FOR_CALLS = -1L
     }
+
+    /** A deferred upload: what it was for, and the callers waiting on it (null when none). */
+    class Pending(val reason: String, val done: ((Boolean) -> Unit)?)
 
     var onDue: ((reason: String, done: ((Boolean) -> Unit)?) -> Unit)? = null
 
@@ -105,10 +113,13 @@ class AutoLogUploadDeferral(
         if (isPending && !waitingForCalls) arm(waitMs(0))
     }
 
-    /** Any call ended; [callsNb] is how many are left. */
+    /**
+     * Any call ended; [callsNb] is how many are left. What waits for the calls stays parked: the caller
+     * asks again [callSettleMs] after the last call (AutoLogUploader's after-call job), and that request
+     * takes it along, so the two never make two uploads.
+     */
     fun onCallEnded(callsNb: Int) {
         if (callsNb == 0) lastCallEndMs = clock()
-        if (isPending) reschedule(callsNb)
     }
 
     /**
@@ -146,6 +157,25 @@ class AutoLogUploadDeferral(
         timerArmed = false
     }
 
+    /**
+     * An upload is starting anyway: it sends the same logs, so whatever was pending goes with it.
+     * Returns null when nothing was pending.
+     */
+    fun takePending(): Pending? {
+        val reason = pendingReason ?: return null
+        disarm()
+        waitingForCalls = false
+        pendingReason = null
+        val waiters = pendingWaiters.toList()
+        pendingWaiters.clear()
+        val done: ((Boolean) -> Unit)? = if (waiters.isEmpty()) {
+            null
+        } else {
+            { ok -> waiters.forEach { it.invoke(ok) } }
+        }
+        return Pending(reason, done)
+    }
+
     private fun onTimer() {
         timerArmed = false
         val reason = pendingReason ?: return
@@ -156,19 +186,12 @@ class AutoLogUploadDeferral(
             arm(waitMs(0))
             return
         }
-        pendingReason = null
-        val waiters = pendingWaiters.toList()
-        pendingWaiters.clear()
-        val done: ((Boolean) -> Unit)? = if (waiters.isEmpty()) {
-            null
-        } else {
-            { ok -> waiters.forEach { it.invoke(ok) } }
-        }
+        val pending = takePending() ?: return
         val callback = onDue
         if (callback == null) {
-            done?.invoke(false)
+            pending.done?.invoke(false)
         } else {
-            callback(reason, done)
+            callback(pending.reason, pending.done)
         }
     }
 

@@ -20,6 +20,7 @@
 package org.linphone.telecom
 
 import android.content.Context
+import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallException
@@ -83,6 +84,8 @@ class TelecomManager
 
     private var isEnabled = true
 
+    private var registeredWithTelecom = false
+
     private var currentlyFollowedCalls: Int = 0
 
     init {
@@ -92,13 +95,7 @@ class TelecomManager
         if (hasTelecomFeature) {
             isEnabled = corePreferences.useTelecomManager
             if (isEnabled) {
-                try {
-                    callsManager.registerAppWithTelecom(CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING)
-                    Log.i("$TAG App has been registered")
-                } catch (e: Exception) {
-                    Log.e("$TAG Can't init TelecomManager: $e")
-                    isEnabled = false
-                }
+                isEnabled = registerWithTelecom()
             } else {
                 Log.w("$TAG TelecomManager has been disabled by user")
             }
@@ -264,7 +261,11 @@ class TelecomManager
     fun enable() {
         if (!isEnabled && hasTelecomFeature) {
             Log.i("$TAG Feature is available but wasn't enabled yet, doing it now")
+            // Disabled at start means the app never registered, and adding a call would then fail
+            if (!registerWithTelecom()) return
             isEnabled = true
+            // Telecom handles audio focus again, as in linphonerc_factory
+            coreContext.core.config.setBool("audio", "android_disable_audio_focus_requests", true)
             coreContext.core.addListener(coreListener)
         }
     }
@@ -275,6 +276,22 @@ class TelecomManager
             Log.w("$TAG Feature is available but is being disabled by user")
             isEnabled = false
             coreContext.core.removeListener(coreListener)
+            // Same as a start with Telecom off: the SDK asks for audio focus itself
+            coreContext.core.config.setBool("audio", "android_disable_audio_focus_requests", false)
+        }
+    }
+
+    @AnyThread
+    private fun registerWithTelecom(): Boolean {
+        if (registeredWithTelecom) return true
+        return try {
+            callsManager.registerAppWithTelecom(CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING)
+            Log.i("$TAG App has been registered")
+            registeredWithTelecom = true
+            true
+        } catch (e: Exception) {
+            Log.e("$TAG Can't init TelecomManager: $e")
+            false
         }
     }
 }

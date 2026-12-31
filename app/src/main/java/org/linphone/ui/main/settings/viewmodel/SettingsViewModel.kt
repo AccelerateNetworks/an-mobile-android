@@ -39,6 +39,8 @@ import org.linphone.core.Factory
 import org.linphone.core.FriendList
 import org.linphone.core.MediaEncryption
 import org.linphone.core.Tunnel
+import org.linphone.core.TunnelModeChoice
+import org.linphone.core.TunnelModeChoiceStore
 import org.linphone.core.TunnelMultipathPolicy
 import org.linphone.core.VFS
 import org.linphone.core.tools.Log
@@ -226,6 +228,10 @@ class SettingsViewModel
     // an-tunnel multipath: [tunnel] an_multipath, index into these lists
     val tunnelMultipathIndex = MutableLiveData<Int>()
     val tunnelMultipathValues = ArrayList(TunnelMultipathPolicy.VALUES)
+
+    // Tunnel mode index read from the Core, null until setupTunnel() read it
+    @Volatile
+    private var tunnelModeStored: Int? = null
 
     // Index stored in the config, null until setupTunnel() read it
     @Volatile
@@ -886,6 +892,7 @@ class SettingsViewModel
                 }
             }
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
+            tunnelModeStored = tunnelConfig.mode.ordinal
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
             val multipath = TunnelMultipathPolicy.parseMode(
                 coreContext.core.config.getString("tunnel", "an_multipath", "off")
@@ -923,9 +930,17 @@ class SettingsViewModel
 
     @UiThread
     fun saveTunnelConfig() {
+        // null until the stored mode was shown: the spinner reports its first item before that
+        val modeIndex = tunnelModeIndex.value
         coreContext.postOnCoreThread { core ->
             if (core.tunnelAvailable()) {
                 val tunnel = core.tunnel
+                val loadedMode = tunnelModeStored
+                val mode = if (loadedMode != null && modeIndex != null) {
+                    Tunnel.Mode.fromInt(modeIndex)
+                } else {
+                    tunnel?.mode ?: Tunnel.Mode.Disable
+                }
                 // Keep the Auto mode probe settings (UDP mirror port and delay) that came
                 // from provisioning: the UI does not show them, and a new TunnelConfig
                 // would reset the mirror port to 12345, where our server does not answer,
@@ -948,7 +963,14 @@ class SettingsViewModel
                 // Add the server before setting the mode: switching to Auto starts the UDP
                 // mirror probe at once, and with an empty server list it gives up.
                 tunnel?.addServer(config)
-                tunnel?.mode = Tunnel.Mode.fromInt(tunnelModeIndex.value ?: 0)
+                tunnel?.mode = mode
+                if (loadedMode != null && modeIndex != null && modeIndex != loadedMode) {
+                    // Only a mode the user changed here is kept over the one provisioning sends at each start
+                    val chosen = TunnelModeChoice.modeOf(modeIndex)
+                    TunnelModeChoice.remember(TunnelModeChoiceStore(core.config), chosen)
+                    tunnelModeStored = modeIndex
+                    Log.i("$TAG Tunnel mode [$chosen] chosen in Settings, kept over provisioning from now on")
+                }
                 val multipath = TunnelMultipathPolicy.valueOf(
                     tunnelMultipathStored ?: tunnelMultipathIndex.value ?: 0
                 )

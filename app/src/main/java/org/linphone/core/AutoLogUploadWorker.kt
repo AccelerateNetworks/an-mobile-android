@@ -27,9 +27,13 @@ import java.util.concurrent.TimeUnit
 import org.linphone.LinphoneApplication.Companion.coreContext
 import org.linphone.LinphoneApplication.Companion.corePreferences
 import org.linphone.core.tools.Log
+import org.linphone.utils.AutoLogUploadDeferral
 import org.linphone.utils.AutoLogUploadPolicy
 
-/** The daily upload, and the one that waited for an unmetered network. Runs [AutoLogUploader] on the Core thread. */
+/**
+ * The daily upload, the one after a call, and the one that waited for an unmetered network. Runs
+ * [AutoLogUploader] on the Core thread.
+ */
 class AutoLogUploadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     companion object {
         private const val TAG = "[Auto Log Upload Worker]"
@@ -38,6 +42,7 @@ class AutoLogUploadWorker(context: Context, params: WorkerParameters) : Worker(c
 
     override fun doWork(): Result {
         val daily = inputData.getBoolean(AutoLogUploader.KEY_DAILY, false)
+        val reason = if (daily) "daily" else inputData.getString(AutoLogUploader.KEY_REASON) ?: "unmetered network"
         // Posts to a Core thread that isn't there yet are dropped: try again later instead of waiting
         if (!coreContext.isCoreThreadReady()) {
             Log.w("$TAG The Core's thread isn't up yet, retrying later")
@@ -65,9 +70,9 @@ class AutoLogUploadWorker(context: Context, params: WorkerParameters) : Worker(c
                     Log.i("$TAG Logs were sent recently, skipping the daily upload")
                     done(true)
                 } else {
-                    coreContext.autoLogUploader.uploadIfAllowed(core, if (daily) "daily" else "unmetered network", done)
+                    coreContext.autoLogUploader.uploadIfAllowed(core, reason, done)
                 }
-            }, if (triesLeft == CORE_WAIT_TRIES) 0L else 1000L)
+            }, if (triesLeft == CORE_WAIT_TRIES) AutoLogUploadDeferral.JOB_START_DELAY_MS else 1000L)
         }
         attempt(CORE_WAIT_TRIES)
 

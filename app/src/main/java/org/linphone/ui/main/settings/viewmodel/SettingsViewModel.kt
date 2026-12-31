@@ -1476,13 +1476,17 @@ class SettingsViewModel
         val newValue = telecomManagerDisabled.value == false
 
         coreContext.postOnCoreThread {
-            corePreferences.useTelecomManager = !newValue
             if (newValue) {
+                corePreferences.useTelecomManager = false
                 coreContext.telecomManager.disable()
+                telecomManagerDisabled.postValue(true)
             } else {
-                coreContext.telecomManager.enable()
+                // The switch and the setting show what is in use: no Telecom feature or a failed registration
+                // leaves it off
+                val enabled = coreContext.telecomManager.enable()
+                corePreferences.useTelecomManager = enabled
+                telecomManagerDisabled.postValue(!enabled)
             }
-            telecomManagerDisabled.postValue(newValue)
         }
     }
 

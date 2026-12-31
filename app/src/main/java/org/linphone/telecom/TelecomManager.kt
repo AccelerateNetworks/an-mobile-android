@@ -82,8 +82,11 @@ class TelecomManager
 
     private val hasTelecomFeature = Compatibility.hasTelecomManagerFeature(context)
 
+    // Set at construction on the UI thread, then used on the Core thread
+    @Volatile
     private var isEnabled = true
 
+    @Volatile
     private var registeredWithTelecom = false
 
     private var currentlyFollowedCalls: Int = 0
@@ -149,7 +152,7 @@ class TelecomManager
         val type = if (!call.core.isVideoEnabled) {
             Log.i("$TAG Video has been disabled completely at the Core level, using CALL_TYPE_AUDIO_CALL")
             CallAttributesCompat.CALL_TYPE_AUDIO_CALL
-        } else if (Build.MANUFACTURER == "samsung") {
+        } else if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
             // Contrary to what is written below about CALL_TYPE_VIDEO_CALL, on Samsung devices it creates various issues:
             // - For S23 series, it will prevent hearing sound on the earpiece when device is near the head ;
             // - On at least S26 and Z Fold 8 devices, it will make notifications received during a call using the earpiece switch to loudspeaker for a second or two.
@@ -257,17 +260,19 @@ class TelecomManager
         }
     }
 
+    // Returns whether Telecom is in use afterwards
     @WorkerThread
-    fun enable() {
+    fun enable(): Boolean {
         if (!isEnabled && hasTelecomFeature) {
             Log.i("$TAG Feature is available but wasn't enabled yet, doing it now")
             // Disabled at start means the app never registered, and adding a call would then fail
-            if (!registerWithTelecom()) return
+            if (!registerWithTelecom()) return false
             isEnabled = true
             // Telecom handles audio focus again, as in linphonerc_factory
             coreContext.core.config.setBool("audio", "android_disable_audio_focus_requests", true)
             coreContext.core.addListener(coreListener)
         }
+        return isEnabled
     }
 
     @WorkerThread

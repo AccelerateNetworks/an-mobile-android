@@ -48,17 +48,22 @@ class RelaySessionTest {
     private val logs = Collections.synchronizedList(ArrayList<String>())
 
     /** What the fake ConnectivityManager offers for a cellular request. */
-    private inner class FakeSource(var offer: Set<Transport>?) : NetworkSource {
+    private inner class FakeSource(var offer: Set<Transport>?, val failingResolves: Int = 0) : NetworkSource {
         val requests = AtomicInteger()
         val active = AtomicInteger()
         val binds = AtomicInteger()
         var callback: NetworkSource.Callback? = null
-        val net = object : NetHandle {
+        val net = handle()
+
+        fun handle() = object : NetHandle {
             override fun bindSocket(socket: Socket) {
                 binds.incrementAndGet()
             }
 
-            override fun resolve(host: String): List<InetAddress> = listOf(InetAddress.getLoopbackAddress())
+            override fun resolve(host: String): List<InetAddress> {
+                if (requests.get() <= failingResolves) throw java.net.UnknownHostException("No address associated with hostname")
+                return listOf(InetAddress.getLoopbackAddress())
+            }
         }
 
         override fun requestCellular(callback: NetworkSource.Callback, timeoutMs: Long): Any {
@@ -316,6 +321,31 @@ class RelaySessionTest {
         src.callback!!.onTransportsChanged(src.net, setOf(Transport.WIFI))
         assertEquals(-1, r.computer.input.read())
         r.thread.join(3000)
+    }
+
+    @Test
+    fun aDyingCellularNetworkGetsOneRetryOnAFreshRequest() {
+        val src = FakeSource(setOf(Transport.CELLULAR), failingResolves = 1)
+        val r = start(src)
+        hello(r.computer)
+        assertEquals(0, r.computer.status())
+        assertEquals(2, src.requests.get())
+        r.computer.socket.close()
+        r.thread.join(3000)
+        assertEquals(0, src.active.get())
+        assertTrue(logs.any { it.contains("trying again") })
+    }
+
+    @Test
+    fun onlyOneRetry() {
+        val src = FakeSource(setOf(Transport.CELLULAR), failingResolves = 5)
+        val r = start(src)
+        hello(r.computer)
+        assertEquals(5, r.computer.status())
+        r.thread.join(3000)
+        assertEquals(2, src.requests.get())
+        assertEquals(0, src.active.get())
+        assertEquals(0, sockets.get())
     }
 
     @Test

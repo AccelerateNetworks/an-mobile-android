@@ -74,6 +74,7 @@ class RelaySession(
     private val helloTimeoutMs: Long = HELLO_TIMEOUT_MS,
     private val cellularTimeoutMs: Long = CELLULAR_TIMEOUT_MS,
     private val connectBudgetMs: Long = CONNECT_BUDGET_MS,
+    private val responseBudgetMs: Long = RESPONSE_BUDGET_MS,
     /** Called once when the stream phase starts (status 0), and once when the session ends. */
     private val onStreaming: (Boolean) -> Unit = {}
 ) {
@@ -81,6 +82,11 @@ class RelaySession(
         const val HELLO_TIMEOUT_MS = 5000L
         const val CELLULAR_TIMEOUT_MS = 5000L
         const val CONNECT_BUDGET_MS = 7000L
+
+        // the status goes out at most this long after the hello (BLE-RELAY.md section 4)
+        const val RESPONSE_BUDGET_MS = 12000L
+        const val RETRY_MIN_LEFT_MS = 3000L
+        const val RETRY_PAUSE_MS = 500L
         const val LINGER_MS = 1000L
         private const val BUF = 4096
     }
@@ -174,6 +180,7 @@ class RelaySession(
         } finally {
             watchdog.interrupt()
         }
+        val helloAt = System.currentTimeMillis()
         val hello = when (val p = parsed) {
             is RelayProtocol.Parse.Complete -> p.hello
             is RelayProtocol.Parse.Malformed -> {
@@ -210,37 +217,61 @@ class RelaySession(
         }
         if (closed.get()) return true
 
-        val l = cellular.acquire(cellularTimeoutMs)
-        if (l == null) {
-            log("${channel.name}: no cellular network within ${cellularTimeoutMs}ms")
-            send(RelayProtocol.STATUS_NO_CELLULAR)
-            return true
-        }
-        lease = l
-        l.onLost {
-            if (streaming) abort("cellular network lost") else closeQuietly(tcp)
-        }
-        val started = System.currentTimeMillis()
-        try {
-            val addrs = l.resolve(hello.host)
-            var socket: Socket? = null
-            var last: Exception? = null
-            for (a in addrs) {
-                val left = connectBudgetMs - (System.currentTimeMillis() - started)
-                if (left <= 0) break
-                try {
-                    socket = l.connect(InetSocketAddress(a, hello.port), left.toInt())
-                    break
-                } catch (e: Exception) {
-                    last = e
-                }
+        // Status within RESPONSE_BUDGET_MS of the hello. A cellular network that is being torn down when the request
+        // matches it (seen after the phone sat idle: DNS fails, then Android brings up a new one) gets one retry on a
+        // fresh request while at least RETRY_MIN_LEFT_MS of the budget is left.
+        val deadline = helloAt + responseBudgetMs
+        var attempt = 0
+        var l: CellularLease
+        while (true) {
+            val wait = minOf(cellularTimeoutMs, deadline - System.currentTimeMillis())
+            val got = if (wait > 0) cellular.acquire(wait) else null
+            if (got == null) {
+                log("${channel.name}: no cellular network within ${wait.coerceAtLeast(0)}ms")
+                send(RelayProtocol.STATUS_NO_CELLULAR)
+                return true
             }
-            if (socket == null) throw last ?: java.io.IOException("no address for ${hello.host}")
-            tcp = socket
-        } catch (e: Exception) {
-            log("${channel.name}: connect to ${hello.host}:${hello.port} over cellular failed: ${e.message}")
-            send(if (l.lost) RelayProtocol.STATUS_NO_CELLULAR else RelayProtocol.STATUS_INTERNAL_ERROR)
-            return true
+            l = got
+            lease = l
+            l.onLost {
+                if (streaming) abort("cellular network lost") else closeQuietly(tcp)
+            }
+            val started = System.currentTimeMillis()
+            try {
+                val addrs = l.resolve(hello.host)
+                var socket: Socket? = null
+                var last: Exception? = null
+                for (a in addrs) {
+                    val left =
+                        minOf(connectBudgetMs - (System.currentTimeMillis() - started), deadline - System.currentTimeMillis())
+                    if (left <= 0) break
+                    try {
+                        socket = l.connect(InetSocketAddress(a, hello.port), left.toInt())
+                        break
+                    } catch (e: Exception) {
+                        last = e
+                    }
+                }
+                if (socket == null) throw last ?: java.io.IOException("no address for ${hello.host}")
+                tcp = socket
+                break
+            } catch (e: Exception) {
+                log("${channel.name}: connect to ${hello.host}:${hello.port} over cellular failed: ${e.message}")
+                val left = deadline - System.currentTimeMillis()
+                if (attempt == 0 && left >= RETRY_MIN_LEFT_MS && !closed.get()) {
+                    attempt++
+                    closeQuietly(l)
+                    lease = null
+                    log("${channel.name}: trying again on a new cellular network request (${left}ms left)")
+                    try {
+                        Thread.sleep(RETRY_PAUSE_MS)
+                    } catch (_: InterruptedException) {
+                    }
+                    continue
+                }
+                send(if (l.lost) RelayProtocol.STATUS_NO_CELLULAR else RelayProtocol.STATUS_INTERNAL_ERROR)
+                return true
+            }
         }
         if (l.lost || closed.get()) {
             send(RelayProtocol.STATUS_NO_CELLULAR)

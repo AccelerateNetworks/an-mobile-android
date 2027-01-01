@@ -43,6 +43,7 @@ import org.linphone.core.TunnelModeChoice
 import org.linphone.core.TunnelModeChoiceStore
 import org.linphone.core.TunnelMultipathPolicy
 import org.linphone.core.VFS
+import org.linphone.core.relay.RelayController
 import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.settings.model.CardDavLdapModel
@@ -182,6 +183,11 @@ class SettingsViewModel
     // Network settings
     val useWifiOnly = MutableLiveData<Boolean>()
     val allowIpv6 = MutableLiveData<Boolean>()
+
+    // "Share my connection with my computer": only with a relay key, on Android 10+
+    val relayAvailable = MutableLiveData<Boolean>()
+    val relayShare = MutableLiveData<Boolean>()
+    val requestRelayPermissionsEvent = MutableLiveData<Event<Boolean>>()
 
     // User Interface settings
     val autoShowDialpad = MutableLiveData<Boolean>()
@@ -413,6 +419,11 @@ class SettingsViewModel
 
             useWifiOnly.postValue(core.isWifiOnlyEnabled)
             allowIpv6.postValue(core.isIpv6Enabled)
+            relayAvailable.postValue(RelayController.available(core.config))
+            relayShare.postValue(
+                core.config.getBool(RelayController.SECTION, RelayController.SHARE, false) &&
+                    RelayController.hasPermissions(coreContext.context)
+            )
 
             autoDownloadEnabled.postValue(core.maxSizeForAutoDownloadIncomingFiles == 0)
             autoExportMediaToNativeGallery.postValue(corePreferences.makePublicMediaFilesDownloaded && !vfsEnabled)
@@ -846,6 +857,28 @@ class SettingsViewModel
             core.isWifiOnlyEnabled = newValue
             coreContext.networkMonitor?.refresh()
             useWifiOnly.postValue(newValue)
+        }
+    }
+
+    @UiThread
+    fun toggleRelayShare() {
+        val newValue = relayShare.value != true
+        if (newValue && !RelayController.hasPermissions(coreContext.context)) {
+            // the fragment asks for the "Nearby devices" permission, then calls setRelayShare
+            requestRelayPermissionsEvent.value = Event(true)
+            return
+        }
+        setRelayShare(newValue)
+    }
+
+    @UiThread
+    fun setRelayShare(on: Boolean) {
+        val value = on && RelayController.hasPermissions(coreContext.context)
+        relayShare.value = value
+        coreContext.postOnCoreThread { core ->
+            core.config.setBool(RelayController.SECTION, RelayController.SHARE, value)
+            core.config.sync()
+            coreContext.relayController.update(core, "setting changed")
         }
     }
 

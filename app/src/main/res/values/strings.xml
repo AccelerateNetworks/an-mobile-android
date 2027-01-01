@@ -369,6 +369,12 @@
     <string name="settings_network_title">Network</string>
     <string name="settings_network_use_wifi_only">Use only Wi-Fi networks</string>
     <string name="settings_network_allow_ipv6">Allow IPv6</string>
+    <string name="settings_network_relay_share_title">Share my connection with my computer</string>
+    <string name="settings_network_relay_share_subtitle">If your computer\'s Wi-Fi fails during a call, it can use this phone\'s cellular data. About 40 MB per hour of calls when it does.</string>
+    <string name="settings_network_relay_permission_denied">Allow \"Nearby devices\" to share your connection with your computer</string>
+    <string name="relay_notification_channel_name">Connection sharing</string>
+    <string name="relay_notification_sharing">Sharing cellular data with your computer</string>
+    <string name="relay_notification_ready">Ready to share cellular data with your computer</string>
     <string name="settings_user_interface_title">User interface</string>
     <string name="settings_user_interface_auto_show_dialpad_title">Automatically open dialpad</string>
     <string name="settings_user_interface_theme_title">Theme</string>

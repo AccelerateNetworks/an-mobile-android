@@ -55,6 +55,7 @@ import org.linphone.contacts.ContactsManager
 import org.linphone.contacts.PresencePausePolicy
 import org.linphone.core.callassist.CallAssistManager
 import org.linphone.core.history.HistorySync
+import org.linphone.core.relay.RelayController
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
 import org.linphone.telecom.TelecomManager
@@ -176,6 +177,9 @@ class CoreContext
 
     // Replaces the SDK's network monitor, see NetworkReachabilityMonitor; [app] own_network_monitor=0 turns it off
     var networkMonitor: NetworkReachabilityMonitor? = null
+
+    // "Share my connection with my computer" (Bluetooth LE relay over cellular data)
+    val relayController: RelayController by lazy { RelayController(context) }
 
     lateinit var autoLogUploader: AutoLogUploader
         private set
@@ -363,6 +367,8 @@ class CoreContext
                 networkMonitor?.onCoreOn()
                 // Accounts a provisioning added since start-up
                 RingPriorityDevice.applyDeviceClass(core, context)
+                // Sharing follows the setting, the relay key and the tunnel servers a provisioning may have changed
+                relayController.update(core, "core on")
             } else if (state == GlobalState.Shutdown) {
                 onCoreStopped()
             }
@@ -1484,6 +1490,7 @@ class CoreContext
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
 
         networkMonitor?.stop()
+        relayController.stop()
         core.stop()
 
         // It's very unlikely the process will survive until the Core reaches GlobalStateOff sadly

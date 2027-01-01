@@ -5,6 +5,10 @@
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
+    <!-- "Share my connection with my computer" (Bluetooth LE relay): optional, devices without LE still install -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- an-tunnel multipath: request the cellular network next to Wi-Fi during calls -->
@@ -41,6 +45,12 @@
     and starting Android 15 dataSync is limited to 6 hours per day
     and can't be used with RECEIVE_BOOT_COMPLETED intent either -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- "Share my connection with my computer": advertise to the computer and accept its Bluetooth LE channel
+    (BLUETOOTH and BLUETOOTH_CONNECT already come from the SDK), foreground service while a channel is open -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <!-- Required starting Android 17 to be able to connect to local network server -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
@@ -207,6 +217,13 @@
             android:name=".core.CoreFileTransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
+            android:stopWithTask="false"
+            android:label="@string/app_name" />
+
+        <service
+            android:name=".core.relay.RelayService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
             android:stopWithTask="false"
             android:label="@string/app_name" />
 

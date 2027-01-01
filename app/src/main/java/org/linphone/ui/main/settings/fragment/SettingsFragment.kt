@@ -29,11 +29,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.UiThread
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.navGraphViewModels
 import org.linphone.R
 import org.linphone.compatibility.Compatibility
+import org.linphone.core.relay.RelayController
 import org.linphone.core.tools.Log
 import org.linphone.databinding.SettingsFragmentBinding
 import org.linphone.ui.GenericActivity
@@ -58,6 +60,21 @@ class SettingsFragment : GenericMainFragment() {
     private val viewModel: SettingsViewModel by navGraphViewModels(
         R.id.main_nav_graph
     )
+
+    // "Share my connection with my computer" needs the "Nearby devices" permission (Android 12+)
+    private val relayPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.all { it }
+        Log.i("$TAG Nearby devices permission for connection sharing granted [$granted]")
+        viewModel.setRelayShare(granted)
+        if (!granted) {
+            (requireActivity() as GenericActivity).showRedToast(
+                getString(R.string.settings_network_relay_permission_denied),
+                R.drawable.warning_circle
+            )
+        }
+    }
 
     private val sortContactsByListener = object : AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -184,6 +201,12 @@ class SettingsFragment : GenericMainFragment() {
             if (findNavController().currentDestination?.id == R.id.settingsFragment) {
                 val action = SettingsFragmentDirections.actionSettingsFragmentToSettingsDeveloperFragment()
                 findNavController().navigate(action)
+            }
+        }
+
+        viewModel.requestRelayPermissionsEvent.observe(viewLifecycleOwner) {
+            it.consume {
+                relayPermissionsLauncher.launch(RelayController.permissions())
             }
         }
 

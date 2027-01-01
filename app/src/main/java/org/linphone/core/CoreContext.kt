@@ -347,6 +347,10 @@ class CoreContext
                 forgetSharedInstanceId(core)
                 announceInstanceToProvisioning(core)
             }
+            if (state == GlobalState.Startup || state == GlobalState.Configuring) {
+                // Before the remote provisioning fetch: a Core restarted for it has no DNS servers yet
+                networkMonitor?.onCoreStarting()
+            }
 
             if (state == GlobalState.On) {
                 registerAgainAfterProvisioning(core)

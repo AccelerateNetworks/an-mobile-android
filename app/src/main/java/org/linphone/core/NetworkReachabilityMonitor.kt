@@ -170,6 +170,25 @@ class NetworkReachabilityMonitor(
         apply()
     }
 
+    // The Core is starting (GlobalState Startup or Configuring), e.g. restarted to fetch remote provisioning: the
+    // restarted Core has no DNS servers of its own and the fetch starts before it is On, so give it ours now
+    @WorkerThread
+    fun onCoreStarting() {
+        if (dnsServers.isEmpty()) {
+            // not known yet (the Core starts before our callback's first report): ask for the default network's
+            val servers = try {
+                connectivityManager.getLinkProperties(connectivityManager.activeNetwork)?.dnsServers?.mapNotNull { it.hostAddress }
+            } catch (e: RuntimeException) {
+                Log.w("$TAG Can't read the default network's DNS servers: $e")
+                null
+            }
+            if (!servers.isNullOrEmpty()) dnsServers = servers
+        }
+        if (dnsServers.isEmpty()) return
+        Log.i("$TAG Core is starting, DNS servers $dnsServers")
+        applyDns()
+    }
+
     // The Core was (re)started, e.g. by remote provisioning: tell it again
     @WorkerThread
     fun onCoreOn() {

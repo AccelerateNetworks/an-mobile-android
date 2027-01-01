@@ -12,6 +12,9 @@
             name="turnOnVfsClickListener"
             type="View.OnClickListener" />
         <variable
+            name="ringFirstClickListener"
+            type="View.OnClickListener" />
+        <variable
             name="advancedCallSettingsClickListener"
             type="View.OnClickListener" />
         <variable
@@ -133,6 +136,7 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     bind:advancedCallSettingsClickListener="@{advancedCallSettingsClickListener}"
+                    bind:ringFirstClickListener="@{ringFirstClickListener}"
                     bind:viewModel="@{viewModel}"/>
 
                 <androidx.appcompat.widget.AppCompatTextView

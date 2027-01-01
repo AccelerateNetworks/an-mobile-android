@@ -166,6 +166,13 @@ class SettingsFragment : GenericMainFragment() {
             }
         }
 
+        binding.setRingFirstClickListener {
+            if (findNavController().currentDestination?.id == R.id.settingsFragment) {
+                val action = SettingsFragmentDirections.actionSettingsFragmentToSettingsRingPriorityFragment()
+                findNavController().navigate(action)
+            }
+        }
+
         binding.setAdvancedSettingsClickListener {
             if (findNavController().currentDestination?.id == R.id.settingsFragment) {
                 val action = SettingsFragmentDirections.actionSettingsFragmentToSettingsAdvancedFragment()

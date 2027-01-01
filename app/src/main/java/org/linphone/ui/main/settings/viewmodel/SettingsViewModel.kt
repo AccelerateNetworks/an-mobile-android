@@ -47,6 +47,7 @@ import org.linphone.core.tools.Log
 import org.linphone.ui.GenericViewModel
 import org.linphone.ui.main.settings.model.CardDavLdapModel
 import org.linphone.ui.main.settings.model.CodecModel
+import org.linphone.ui.main.settings.ringpriority.RingPriorityDevice
 import org.linphone.utils.AppUtils
 import org.linphone.utils.AudioGainConfig
 import org.linphone.utils.Event
@@ -103,6 +104,9 @@ class SettingsViewModel
 
     val isVibrationAvailable = MutableLiveData<Boolean>()
     val doNotDisturb = MutableLiveData<Boolean>()
+
+    // "Ring first on" shows only when provisioning gave this device the ring priority API
+    val ringPriorityAvailable = MutableLiveData<Boolean>()
     val vibrateDuringIncomingCall = MutableLiveData<Boolean>()
 
     val autoRecordCalls = MutableLiveData<Boolean>()
@@ -336,6 +340,7 @@ class SettingsViewModel
         coreContext.postOnCoreThread { core ->
             core.addListener(coreListener)
 
+            ringPriorityAvailable.postValue(RingPriorityDevice.api(core.config) != null)
             isTunnelAvailable.postValue(core.tunnelAvailable())
             isCrashlyticsAvailable.postValue(coreContext.isCrashlyticsAvailable())
 

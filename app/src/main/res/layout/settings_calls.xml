@@ -9,6 +9,9 @@
             name="advancedCallSettingsClickListener"
             type="View.OnClickListener" />
         <variable
+            name="ringFirstClickListener"
+            type="View.OnClickListener" />
+        <variable
             name="viewModel"
             type="org.linphone.ui.main.settings.viewmodel.SettingsViewModel" />
     </data>
@@ -257,6 +260,39 @@
             app:layout_constraintTop_toBottomOf="@id/auto_record_switch" />
 
         <androidx.appcompat.widget.AppCompatTextView
+            style="@style/settings_title_style"
+            android:id="@+id/ring_first_title"
+            android:onClick="@{ringFirstClickListener}"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginTop="20dp"
+            android:paddingTop="5dp"
+            android:text="@string/settings_calls_ring_first_title"
+            android:drawableEnd="@drawable/caret_right"
+            android:drawableTint="?attr/color_main2_600"
+            android:visibility="@{viewModel.ringPriorityAvailable ? View.VISIBLE : View.GONE, default=gone}"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/enable_vu_meters_switch"/>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            style="@style/settings_subtitle_style"
+            android:id="@+id/ring_first_subtitle"
+            android:onClick="@{ringFirstClickListener}"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:paddingBottom="5dp"
+            android:text="@string/settings_calls_ring_first_subtitle"
+            android:visibility="@{viewModel.ringPriorityAvailable ? View.VISIBLE : View.GONE, default=gone}"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/ring_first_title"/>
+
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/change_ringtone"
             style="@style/settings_title_style"
             android:layout_width="0dp"
@@ -274,7 +310,7 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintHorizontal_bias="0.0"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/enable_vu_meters_switch" />
+            app:layout_constraintTop_toBottomOf="@id/ring_first_subtitle" />
 
         <androidx.appcompat.widget.AppCompatTextView
             style="@style/settings_title_style"

@@ -272,6 +272,8 @@ android {
 dependencies {
     testImplementation(libs.junit)
     testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
+    // real org.json for JVM unit tests (android.jar only has stubs)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.rules)

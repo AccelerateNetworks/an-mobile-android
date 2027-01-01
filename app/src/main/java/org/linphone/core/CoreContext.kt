@@ -58,6 +58,8 @@ import org.linphone.core.history.HistorySync
 import org.linphone.core.tools.Log
 import org.linphone.notifications.NotificationsManager
 import org.linphone.telecom.TelecomManager
+import org.linphone.ui.main.settings.ringpriority.RingPriority
+import org.linphone.ui.main.settings.ringpriority.RingPriorityDevice
 import org.linphone.utils.AbandonedChatRooms
 import org.linphone.utils.ActivityMonitor
 import org.linphone.utils.AppUtils
@@ -355,6 +357,8 @@ class CoreContext
                 onCoreStarted()
                 // Remote provisioning restarts the Core, which forgets what it was told
                 networkMonitor?.onCoreOn()
+                // Accounts a provisioning added since start-up
+                RingPriorityDevice.applyDeviceClass(core, context)
             } else if (state == GlobalState.Shutdown) {
                 onCoreStopped()
             }
@@ -759,6 +763,8 @@ class CoreContext
                 }
                 hadRegistration.add(key)
                 historySync.autoSync(core)
+                // the PBX only takes a device name once the device is registered (409 before)
+                RingPriorityDevice.sendNameIfNeeded(core, context)
                 if (previous != RegistrationState.Ok && previous != RegistrationState.Refreshing) {
                     // Registered (first time in this run, or again after the connection was lost): leave the
                     // conversations the app gave up on, also the ones whose leave couldn't go out before
@@ -919,6 +925,8 @@ class CoreContext
         // linphonerc_factory, whose values replace the user config's on every read. Older builds have
         // auto_net_state_mon=1 there, so going back to one restores the SDK monitor.
         corePreferences.config.setInt("sip", "auto_net_state_mon", if (ownNetworkMonitor) 0 else 1)
+        // Before the Core reads the accounts, so the an-dev contact parameter never costs a REGISTER of its own
+        RingPriorityDevice.writeDeviceClass(corePreferences.config, context)
 
         core = Factory.instance().createCoreWithConfig(corePreferences.config, context)
         // first of all listeners: a repeated copy is deleted before any other one counts or shows it
@@ -2247,7 +2255,9 @@ class CoreContext
         val androidVersion = BuildConfig.VERSION_NAME
         val buildNumber = context.getString(org.linphone.R.string.an_build_number)
         val gitTag = context.getString(org.linphone.R.string.an_git_tag)
-        val userAgent = "${appName}Android/$androidVersion.$buildNumber+$gitTag ($deviceName) LinphoneSDK"
+        // tablets say so ("an-dev/tablet"), for "Ring first on" on the PBX
+        val deviceToken = RingPriority.userAgentToken(RingPriorityDevice.deviceClass(context))
+        val userAgent = "${appName}Android/$androidVersion.$buildNumber+$gitTag ($deviceName)$deviceToken LinphoneSDK"
         val sdkVersion = context.getString(R.string.linphone_sdk_version)
         val sdkBranch = context.getString(R.string.linphone_sdk_branch)
         val sdkUserAgent = "$sdkVersion ($sdkBranch)"

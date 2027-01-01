@@ -1,0 +1,713 @@
+{
+ "cases": [
+  {
+   "name": "all_three",
+   "devices": [
+    {
+     "id": "33333333-3333-4333-8333-333333333333",
+     "class": "desk_phone",
+     "name": "Grandstream GRP2615",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "22222222-2222-4222-8222-222222222222",
+     "class": "computer",
+     "name": "Sam's MacBook",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "all",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Sam's MacBook",
+     "value": "device:22222222-2222-4222-8222-222222222222",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Grandstream GRP2615",
+     "value": "device:33333333-3333-4333-8333-333333333333",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": false,
+   "explanation": "All your devices ring at the same time."
+  },
+  {
+   "name": "laptop_first_5",
+   "devices": [
+    {
+     "id": "33333333-3333-4333-8333-333333333333",
+     "class": "desk_phone",
+     "name": "Grandstream GRP2615",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "22222222-2222-4222-8222-222222222222",
+     "class": "computer",
+     "name": "Sam's MacBook",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "device:22222222-2222-4222-8222-222222222222",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Sam's MacBook",
+     "value": "device:22222222-2222-4222-8222-222222222222",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Grandstream GRP2615",
+     "value": "device:33333333-3333-4333-8333-333333333333",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "Sam's MacBook rings first. Your phone and desk phone join after 5 seconds."
+  },
+  {
+   "name": "this_phone_never",
+   "devices": [
+    {
+     "id": "33333333-3333-4333-8333-333333333333",
+     "class": "desk_phone",
+     "name": "Grandstream GRP2615",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "22222222-2222-4222-8222-222222222222",
+     "class": "computer",
+     "name": "Sam's MacBook",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "device:11111111-1111-4111-8111-111111111111",
+   "others_after": "never",
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Sam's MacBook",
+     "value": "device:22222222-2222-4222-8222-222222222222",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Grandstream GRP2615",
+     "value": "device:33333333-3333-4333-8333-333333333333",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "This phone rings first. Your computer and desk phone ring only if it isn't connected."
+  },
+  {
+   "name": "two_phones_class",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    },
+    {
+     "id": "55555555-5555-4555-9555-555555555555",
+     "class": "phone",
+     "name": "",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "22222222-2222-4222-8222-222222222222",
+     "class": "computer",
+     "name": "Sam's MacBook",
+     "this_device": false,
+     "online": true
+    }
+   ],
+   "ring_first": "phone",
+   "others_after": 10,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Sam's MacBook",
+     "value": "device:22222222-2222-4222-8222-222222222222",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Phone",
+     "value": "device:55555555-5555-4555-9555-555555555555",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Any phone",
+     "value": "phone",
+     "secondary": "",
+     "section": "more"
+    }
+   ],
+   "more_expanded": true,
+   "delay_enabled": true,
+   "explanation": "Your phones ring first. Your computer joins after 10 seconds."
+  },
+  {
+   "name": "saved_class_single",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    },
+    {
+     "id": "22222222-2222-4222-8222-222222222222",
+     "class": "computer",
+     "name": "Sam's MacBook",
+     "this_device": false,
+     "online": true
+    }
+   ],
+   "ring_first": "computer",
+   "others_after": 15,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Sam's MacBook",
+     "value": "device:22222222-2222-4222-8222-222222222222",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Any computer",
+     "value": "computer",
+     "secondary": "",
+     "section": "more"
+    }
+   ],
+   "more_expanded": true,
+   "delay_enabled": true,
+   "explanation": "Your computer rings first. Your phone joins after 15 seconds."
+  },
+  {
+   "name": "missing_device",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "device:66666666-6666-4666-a666-666666666666",
+   "others_after": 20,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "A device that isn't registered now",
+     "value": "device:66666666-6666-4666-a666-666666666666",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "The device you picked isn't registered now, so all your devices ring at the same time."
+  },
+  {
+   "name": "offline_preferred",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    },
+    {
+     "id": "44444444-4444-4444-8444-444444444444",
+     "class": "tablet",
+     "name": "iPad",
+     "this_device": false,
+     "online": false
+    }
+   ],
+   "ring_first": "device:44444444-4444-4444-8444-444444444444",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "iPad",
+     "value": "device:44444444-4444-4444-8444-444444444444",
+     "secondary": "Not connected",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "iPad isn't connected now, so all your devices ring at the same time."
+  },
+  {
+   "name": "alone",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "device:11111111-1111-4111-8111-111111111111",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "This phone rings first. You have no other devices registered now."
+  },
+  {
+   "name": "empty",
+   "devices": [],
+   "ring_first": "all",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": false,
+   "explanation": "All your devices ring at the same time."
+  },
+  {
+   "name": "class_none",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "tablet",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Any tablet",
+     "value": "tablet",
+     "secondary": "",
+     "section": "more"
+    }
+   ],
+   "more_expanded": true,
+   "delay_enabled": true,
+   "explanation": "No tablet is registered now, so all your devices ring at the same time."
+  },
+  {
+   "name": "computer_first_many",
+   "devices": [
+    {
+     "id": "33333333-3333-4333-8333-333333333333",
+     "class": "desk_phone",
+     "name": "Grandstream GRP2615",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "44444444-4444-4444-8444-444444444444",
+     "class": "tablet",
+     "name": "iPad",
+     "this_device": false,
+     "online": false
+    },
+    {
+     "id": "88888888-8888-4888-b888-888888888888",
+     "class": "phone",
+     "name": "Alex's Pixel",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "55555555-5555-4555-9555-555555555555",
+     "class": "phone",
+     "name": "",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "77777777-7777-4777-a777-777777777777",
+     "class": "computer",
+     "name": "office-desktop",
+     "this_device": true,
+     "online": true
+    }
+   ],
+   "ring_first": "device:77777777-7777-4777-a777-777777777777",
+   "others_after": 10,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This computer",
+     "value": "device:77777777-7777-4777-a777-777777777777",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Alex's Pixel",
+     "value": "device:88888888-8888-4888-b888-888888888888",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Phone",
+     "value": "device:55555555-5555-4555-9555-555555555555",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "iPad",
+     "value": "device:44444444-4444-4444-8444-444444444444",
+     "secondary": "Not connected",
+     "section": "main"
+    },
+    {
+     "label": "Grandstream GRP2615",
+     "value": "device:33333333-3333-4333-8333-333333333333",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Any phone",
+     "value": "phone",
+     "secondary": "",
+     "section": "more"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": true,
+   "explanation": "This computer rings first. Your phones, tablet and desk phone join after 10 seconds."
+  },
+  {
+   "name": "skip_invalid",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    },
+    {
+     "id": "",
+     "class": "phone",
+     "name": "x",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "99999999-9999-4999-8999-999999999999",
+     "class": "fax",
+     "name": "Fax",
+     "this_device": false,
+     "online": true
+    }
+   ],
+   "ring_first": "all",
+   "others_after": 5,
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    }
+   ],
+   "more_expanded": false,
+   "delay_enabled": false,
+   "explanation": "All your devices ring at the same time."
+  },
+  {
+   "name": "class_plural_never",
+   "devices": [
+    {
+     "id": "11111111-1111-4111-8111-111111111111",
+     "class": "phone",
+     "name": "Pixel 8",
+     "this_device": true,
+     "online": true
+    },
+    {
+     "id": "55555555-5555-4555-9555-555555555555",
+     "class": "phone",
+     "name": "",
+     "this_device": false,
+     "online": true
+    },
+    {
+     "id": "33333333-3333-4333-8333-333333333333",
+     "class": "desk_phone",
+     "name": "Grandstream GRP2615",
+     "this_device": false,
+     "online": true
+    }
+   ],
+   "ring_first": "phone",
+   "others_after": "never",
+   "rows": [
+    {
+     "label": "All my devices at once",
+     "value": "all",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "This phone",
+     "value": "device:11111111-1111-4111-8111-111111111111",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Phone",
+     "value": "device:55555555-5555-4555-9555-555555555555",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Grandstream GRP2615",
+     "value": "device:33333333-3333-4333-8333-333333333333",
+     "secondary": "",
+     "section": "main"
+    },
+    {
+     "label": "Any phone",
+     "value": "phone",
+     "secondary": "",
+     "section": "more"
+    }
+   ],
+   "more_expanded": true,
+   "delay_enabled": true,
+   "explanation": "Your phones ring first. Your desk phone rings only if they aren't connected."
+  }
+ ],
+ "api": {
+  "ring_first_valid": [
+   "all",
+   "computer",
+   "phone",
+   "tablet",
+   "desk_phone",
+   "device:11111111-1111-4111-8111-111111111111",
+   "device:ABCDEF01-2345-4678-9ABC-DEF012345678",
+   "device:d54dd659-8268-3879-81bc-fc03e5091253"
+  ],
+  "ring_first_invalid": [
+   "",
+   "ALL",
+   "laptop",
+   "device:",
+   "device:11111111-1111-4111-8111-11111111111",
+   "device:11111111-1111-4111-8111-111111111111;x",
+   "all ",
+   "device:not-a-uuid"
+  ],
+  "others_after_valid": [
+   5,
+   10,
+   15,
+   20,
+   "never"
+  ],
+  "others_after_invalid": [
+   0,
+   30,
+   "5",
+   null,
+   "Never",
+   -5,
+   5.5
+  ],
+  "name_url": [
+   [
+    "https://h.example/app/an_ring_priority/api.php",
+    "https://h.example/app/an_ring_priority/api.php?action=name"
+   ],
+   [
+    "https://h.example/app/an_ring_priority/api.php?d=1&e=2",
+    "https://h.example/app/an_ring_priority/api.php?d=1&e=2&action=name"
+   ]
+  ],
+  "names": [
+   [
+    "  Alex's   Pixel  ",
+    "Alex's Pixel"
+   ],
+   [
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   ],
+   [
+    "Tab\tName\n",
+    "Tab Name"
+   ]
+  ]
+ }
+}

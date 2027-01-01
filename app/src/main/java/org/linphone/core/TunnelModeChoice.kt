@@ -27,13 +27,18 @@ package org.linphone.core
  * [app] an_tunnel_mode_user and written back into [tunnel] mode once a fetch has been applied, before
  * the SDK configures the tunnel from the config, so the tunnel never switches away from it.
  *
- * A server rollback still wins. The rollback is the only payload that sends [tunnel] an_multipath=off,
- * so while a pick is stored that key is held out of the config during the fetch ([app]
- * an_tunnel_multipath_held), which shows whether the fetch itself sent it. A fetch that sends off
+ * A server rollback still wins. The rollback is the only payload that sends [tunnel] an_multipath=off.
+ * While a pick is stored, the value from before the fetch is kept in [app] an_tunnel_multipath_held
+ * and the live key is never off during the fetch: a value that reads as off is taken out of the
+ * config (absent reads as off everywhere, so nothing changes), standby or duplicate stays in place.
+ * So an off in the live key after the fetch was sent by the fetch itself. A fetch that sends off
  * drops the pick and keeps the served values. The server can also drop the pick on purpose by
- * sending an empty [app] an_tunnel_mode_user. Settings reads and writes an_multipath through
- * [multipath] and [setMultipath], so during a fetch it sees and changes the held value, never the
- * live key.
+ * sending an empty [app] an_tunnel_mode_user.
+ *
+ * The SDK reads the live key at every call start, so keeping standby or duplicate in place keeps
+ * multipath in effect for a call during the fetch. Settings reads and writes an_multipath through
+ * [multipath] and [setMultipath]: during a fetch it sees and changes the held value, and the live
+ * key follows it (taken out for off).
  *
  * No Android types here, so it can be unit tested.
  */
@@ -88,12 +93,12 @@ object TunnelModeChoice {
         store.set(APP_SECTION, USER_MODE_KEY, m)
     }
 
-    /** True while a fetch holds [tunnel] an_multipath out of the config. */
+    /** True while a fetch holds [tunnel] an_multipath (the value from before it is kept aside). */
     fun isMultipathHeld(store: Store): Boolean = store.get(APP_SECTION, HELD_MULTIPATH_KEY) != null
 
     /**
-     * The [tunnel] an_multipath value as Settings must see it: while a fetch holds the key, the held value
-     * (the live key is missing on purpose then). Null when there is none.
+     * The [tunnel] an_multipath value as the app must see it (Settings, calls): while a fetch holds the key,
+     * the held value (the live key is missing then when the value is off). Null when there is none.
      */
     fun multipath(store: Store): String? {
         val held = store.get(APP_SECTION, HELD_MULTIPATH_KEY) ?: return store.get(TUNNEL_SECTION, MULTIPATH_KEY)
@@ -101,14 +106,15 @@ object TunnelModeChoice {
     }
 
     /**
-     * Settings writes [tunnel] an_multipath. While a fetch holds the key, the held value is changed instead
-     * of the live key: the live key then only ever gets what the fetch sent, so a Settings write is never
-     * taken for the rollback, and the value written is the one put back after the fetch. Returns true when
-     * the write went to the held value.
+     * Settings writes [tunnel] an_multipath. While a fetch holds the key, the held value is changed (it is the
+     * value put back after the fetch) and the live key follows it, except that off is never written there: the
+     * key is taken out instead, so a Settings write is never taken for the rollback. Returns true when the
+     * write went to the held value.
      */
     fun setMultipath(store: Store, value: String): Boolean {
         if (isMultipathHeld(store)) {
             store.set(APP_SECTION, HELD_MULTIPATH_KEY, value)
+            keepLiveDuringHold(store, value)
             return true
         }
         store.set(TUNNEL_SECTION, MULTIPATH_KEY, value)
@@ -116,27 +122,40 @@ object TunnelModeChoice {
     }
 
     /**
-     * Puts back a [tunnel] an_multipath held for a fetch whose result never came (app killed during it).
-     * Returns true when something was restored.
+     * During a hold the live key holds the user's value when it is standby or duplicate (the SDK and the app
+     * read it at call start), and is missing otherwise, so it is never off unless the fetch sends off.
+     */
+    private fun keepLiveDuringHold(store: Store, value: String?) {
+        if (value == null || TunnelMultipathPolicy.parseMode(value) == TunnelMultipathPolicy.MODE_OFF) {
+            store.remove(TUNNEL_SECTION, MULTIPATH_KEY)
+        } else {
+            store.set(TUNNEL_SECTION, MULTIPATH_KEY, value)
+        }
+    }
+
+    /**
+     * Ends a hold left by a fetch whose result never came (app killed during it): the held value is put back
+     * when the live key is missing. Returns true when such a hold was found.
      */
     fun recover(store: Store): Boolean {
         val held = store.get(APP_SECTION, HELD_MULTIPATH_KEY) ?: return false
         store.remove(APP_SECTION, HELD_MULTIPATH_KEY)
-        if (store.get(TUNNEL_SECTION, MULTIPATH_KEY) != null) return false
-        if (held != ABSENT) store.set(TUNNEL_SECTION, MULTIPATH_KEY, held)
-        return held != ABSENT
+        if (store.get(TUNNEL_SECTION, MULTIPATH_KEY) == null && held != ABSENT) {
+            store.set(TUNNEL_SECTION, MULTIPATH_KEY, held)
+        }
+        return true
     }
 
     /**
      * Right before a remote provisioning fetch (Core start). Returns true when [tunnel] an_multipath is
-     * held out of the config until [afterFetch].
+     * held until [afterFetch].
      */
     fun beforeFetch(store: Store): Boolean {
         recover(store)
         if (userMode(store) == null) return false
         val current = store.get(TUNNEL_SECTION, MULTIPATH_KEY)
         store.set(APP_SECTION, HELD_MULTIPATH_KEY, current ?: ABSENT)
-        store.remove(TUNNEL_SECTION, MULTIPATH_KEY)
+        keepLiveDuringHold(store, current)
         return true
     }
 

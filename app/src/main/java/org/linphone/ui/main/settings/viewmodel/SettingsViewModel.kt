@@ -907,7 +907,7 @@ class SettingsViewModel
             tunnelDualMode.postValue(tunnelConfig.isDualModeEnabled)
             tunnelModeStored = tunnelConfig.mode.ordinal
             tunnelModeIndex.postValue(tunnelConfig.mode.ordinal)
-            // While a provisioning fetch holds [tunnel] an_multipath out of the config, the held value
+            // While a provisioning fetch holds [tunnel] an_multipath, the held value
             val store = TunnelModeChoiceStore(coreContext.core.config)
             val multipath = TunnelMultipathPolicy.parseMode(TunnelModeChoice.multipath(store))
             if (TunnelModeChoice.isMultipathHeld(store)) {
@@ -994,8 +994,9 @@ class SettingsViewModel
                 val multipath = TunnelMultipathPolicy.valueOf(
                     tunnelMultipathStored ?: tunnelMultipathIndex.value ?: 0
                 )
-                // During a provisioning fetch this changes the held value, not the live key, so it is
-                // neither taken for the server's rollback nor lost when the held value is put back
+                // During a provisioning fetch this changes the held value (the live key follows it, but is
+                // never set to off), so it is neither taken for the server's rollback nor lost when the held
+                // value is put back
                 val held = TunnelModeChoice.setMultipath(TunnelModeChoiceStore(core.config), multipath)
                 core.config.sync()
                 Log.i(

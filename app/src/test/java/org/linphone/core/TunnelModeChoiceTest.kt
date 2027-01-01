@@ -79,7 +79,7 @@ class TunnelModeChoiceTest {
         val s = picked("enable")
         repeat(3) {
             assertTrue(TunnelModeChoice.beforeFetch(s))
-            assertNull(s.multipath())
+            assertEquals("duplicate", s.multipath()) // stays in place: calls during the fetch keep it
             assertEquals("duplicate", s.held())
             // baseline payload: server_addresses, mode=auto, verify_cert, sip; no an_multipath
             s.serve("tunnel/mode" to "auto", "tunnel/sip" to "1")
@@ -214,7 +214,7 @@ class TunnelModeChoiceTest {
         assertEquals("duplicate", TunnelModeChoice.multipath(s))
         assertFalse(TunnelModeChoice.isMultipathHeld(s))
         TunnelModeChoice.beforeFetch(s)
-        assertNull(s.multipath()) // the live key is held out
+        assertEquals("duplicate", s.multipath()) // the live key stays in place
         assertTrue(TunnelModeChoice.isMultipathHeld(s))
         assertEquals("duplicate", TunnelModeChoice.multipath(s))
         assertEquals("duplicate", settingsOpens(s))
@@ -233,7 +233,7 @@ class TunnelModeChoiceTest {
         // Settings opened and left while the fetch runs: its pause writes what it showed
         val shown = settingsOpens(s)
         assertTrue(TunnelModeChoice.setMultipath(s, shown))
-        assertNull(s.multipath()) // the live key stays out: only the fetch can set it now
+        assertEquals("duplicate", s.multipath()) // the live key follows the held value, never off
         assertEquals("duplicate", s.held())
         s.serve("tunnel/mode" to "auto", "tunnel/sip" to "1")
         assertEquals(Outcome.Kept("enable", "auto"), TunnelModeChoice.afterFetch(s, applied = true))
@@ -311,6 +311,95 @@ class TunnelModeChoiceTest {
         assertFalse(TunnelModeChoice.setMultipath(s, "duplicate"))
         assertEquals("duplicate", s.multipath())
         assertNull(s.held())
+    }
+
+    /** What a call start reads: the SDK reads the live key, the app reads through TunnelModeChoice.multipath. */
+    private fun callSees(s: MapStore): Pair<Int, Int> = Pair(
+        TunnelMultipathPolicy.parseMode(s.multipath()),
+        TunnelMultipathPolicy.parseMode(TunnelModeChoice.multipath(s))
+    )
+
+    @Test
+    fun aCallDuringTheFetchUsesTheUserMultipath() {
+        for (value in listOf("duplicate", "standby")) {
+            val s = picked("enable", multipath = value)
+            assertTrue(TunnelModeChoice.beforeFetch(s))
+            assertTrue(TunnelModeChoice.isMultipathHeld(s))
+            val mode = TunnelMultipathPolicy.parseMode(value)
+            assertEquals(Pair(mode, mode), callSees(s))
+            s.serve("tunnel/mode" to "auto", "tunnel/sip" to "1")
+            assertEquals(Outcome.Kept("enable", "auto"), TunnelModeChoice.afterFetch(s, applied = true))
+            assertEquals(value, s.multipath())
+            assertEquals(Pair(mode, mode), callSees(s))
+        }
+    }
+
+    @Test
+    fun anOffValueIsTakenOutDuringTheFetchAndComesBack() {
+        for (value in listOf("off", "Off", "0")) {
+            val s = picked("enable", multipath = value)
+            TunnelModeChoice.beforeFetch(s)
+            assertFalse(s.map.containsKey("tunnel/an_multipath")) // never off in the live key during the hold
+            assertEquals(value, s.held())
+            assertEquals(value, TunnelModeChoice.multipath(s))
+            assertEquals(Pair(TunnelMultipathPolicy.MODE_OFF, TunnelMultipathPolicy.MODE_OFF), callSees(s))
+            s.serve("tunnel/mode" to "auto", "tunnel/sip" to "1")
+            assertEquals(Outcome.Kept("enable", "auto"), TunnelModeChoice.afterFetch(s, applied = true))
+            assertEquals(value, s.multipath())
+            assertEquals("enable", s.user())
+        }
+    }
+
+    @Test
+    fun settingsChangesDuringTheFetchReachTheLiveKeyButNeverAsOff() {
+        val s = picked("enable")
+        TunnelModeChoice.beforeFetch(s)
+        assertTrue(TunnelModeChoice.setMultipath(s, "standby"))
+        assertEquals("standby", s.multipath())
+        assertEquals("standby", s.held())
+        assertTrue(TunnelModeChoice.setMultipath(s, "off"))
+        assertFalse(s.map.containsKey("tunnel/an_multipath"))
+        assertEquals("off", s.held())
+        assertEquals(Pair(TunnelMultipathPolicy.MODE_OFF, TunnelMultipathPolicy.MODE_OFF), callSees(s))
+        assertTrue(TunnelModeChoice.setMultipath(s, "duplicate"))
+        assertEquals("duplicate", s.multipath())
+        s.serve("tunnel/mode" to "auto", "tunnel/sip" to "1")
+        assertEquals(Outcome.Kept("enable", "auto"), TunnelModeChoice.afterFetch(s, applied = true))
+        assertEquals("duplicate", s.multipath())
+        assertNull(s.held())
+    }
+
+    @Test
+    fun theRollbackStillWinsOverAStandbyPickedDuringTheFetch() {
+        val s = picked("enable")
+        TunnelModeChoice.beforeFetch(s)
+        TunnelModeChoice.setMultipath(s, "standby")
+        s.serve("tunnel/mode" to "auto", "tunnel/an_multipath" to "off")
+        assertEquals(Outcome.RolledBack("enable"), TunnelModeChoice.afterFetch(s, applied = true))
+        assertEquals("auto", s.mode())
+        assertEquals("off", s.multipath())
+        assertNull(s.user())
+    }
+
+    @Test
+    fun theOneTimeDuplicateDefaultDoesNotReplaceAStandbyValue() {
+        val s = picked("enable", multipath = "standby")
+        TunnelModeChoice.beforeFetch(s)
+        s.serve("tunnel/mode" to "enable", "tunnel/an_multipath" to "duplicate")
+        assertEquals(Outcome.Unchanged, TunnelModeChoice.afterFetch(s, applied = true))
+        assertEquals("standby", s.multipath())
+        assertEquals("enable", s.user())
+    }
+
+    @Test
+    fun aFetchCutShortKeepsTheValueThatStayedInPlace() {
+        val s = picked("enable", multipath = "duplicate")
+        TunnelModeChoice.beforeFetch(s)
+        // app killed before the fetch's result: the live key already holds the user's value
+        assertTrue(TunnelModeChoice.recover(s))
+        assertEquals("duplicate", s.multipath())
+        assertNull(s.held())
+        assertEquals("enable", s.user())
     }
 
     @Test

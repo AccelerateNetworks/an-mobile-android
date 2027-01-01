@@ -88,7 +88,8 @@ class TunnelMultipath(context: Context) {
         val active = core.calls.any {
             it.state != Call.State.End && it.state != Call.State.Released && it.state != Call.State.Error
         }
-        val value = core.config.getString("tunnel", "an_multipath", "off") ?: "off"
+        // The user's value, also while a provisioning fetch holds the key
+        val value = TunnelModeChoice.multipath(TunnelModeChoiceStore(core.config)) ?: "off"
         val mode = TunnelMultipathPolicy.parseMode(value)
         val tunnelInUse = core.tunnel?.activated == true
         val allowRoaming = core.config.getInt("tunnel", "an_multipath_roaming", 0) != 0
